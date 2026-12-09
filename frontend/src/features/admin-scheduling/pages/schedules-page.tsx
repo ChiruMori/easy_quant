@@ -136,6 +136,7 @@ export function SchedulesPage() {
                       <SelectItem value="market-data-nightly">盘后综合数据同步</SelectItem>
                       <SelectItem value="index-daily-update">主要指数日线同步</SelectItem>
                       <SelectItem value="tdx-daily-update">通达信 A 股盘后增量</SelectItem>
+                      <SelectItem value="tdx-equity-enrichment">通达信事件权益补齐</SelectItem>
                     </SelectGroup>
                   </SelectContent>
                 </Select>

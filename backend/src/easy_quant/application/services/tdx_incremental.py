@@ -35,6 +35,12 @@ class DayCheckpoint:
     sha256: str | None = None
 
 
+class DailyDownloadError(RuntimeError):
+    def __init__(self, message: str, *, retry_after: str | None = None, limited=False) -> None:
+        super().__init__(message)
+        self.details = {"rate_limited": limited, "retry_after": retry_after}
+
+
 class DailyFeed(Protocol):
     def calendar(self) -> HolidayCalendar: ...
 
@@ -162,9 +168,18 @@ class TdxDailyUpdateService:
                                 self.store.write_day(archive)
                                 result.imported_days += 1
                                 result.imported_rows += len(archive.bars)
+                except DailyDownloadError as error:
+                    if error.details["rate_limited"]:
+                        raise
+                    if prior is None or prior.status != "succeeded":
+                        self.store.mark(day, "failed", str(error))
+                    result.unresolved.append(
+                        {"day": str(day), "status": "download_failed", "reason": str(error)}
+                    )
                 except (ValueError, RuntimeError, DomainError) as error:
                     # 检查点写入失败让整个任务失败；下一次重新从未确认日期开始。
-                    self.store.mark(day, "failed", str(error))
+                    if prior is None or prior.status != "succeeded":
+                        self.store.mark(day, "failed", str(error))
                     result.unresolved.append(
                         {"day": str(day), "status": "failed", "reason": str(error)}
                     )

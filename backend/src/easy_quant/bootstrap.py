@@ -358,11 +358,9 @@ def build_container(settings: Settings | None = None) -> Container:
     container.equity_source = CninfoEquitySource()
     catalog_checked_at = None
 
-    def receive_corporate_archive(payload):
+    def receive_corporate_archive(_payload):
         nonlocal catalog_checked_at
-        checked_at = SystemClock().now()
-        sync_tdx_candidates(container.market_data, payload, checked_at)
-        catalog_checked_at = checked_at
+        catalog_checked_at = SystemClock().now()
 
     def publish_tdx_prices():
         from easy_quant.application.services.tdx_price_sync import prepare_tdx_prices
@@ -371,9 +369,11 @@ def build_container(settings: Settings | None = None) -> Container:
         if archive.exists():
             session.expire_all()
             checked_at = SystemClock().now()
+            payload = archive.read_bytes()
+            sync_tdx_candidates(container.market_data, payload, checked_at)
             prepare_tdx_prices(
                 container.market_data,
-                archive.read_bytes(),
+                payload,
                 checked_at,
                 apply=True,
                 force_rebuild=True,

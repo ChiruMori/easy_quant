@@ -45,39 +45,25 @@ def main() -> int:
 
     catalog_checked_at = None
 
-    def corporate_archive(payload: bytes) -> None:
+    def corporate_archive(_payload: bytes) -> None:
         nonlocal catalog_checked_at
-        with create_session_factory(engine)() as session:
-            checked_at = datetime.now(UTC)
-            sync_tdx_candidates(SqlAlchemyMarketDataStore(session), payload, checked_at)
-            catalog_checked_at = checked_at
+        catalog_checked_at = datetime.now(UTC)
 
     def publish_tdx_prices():
         from easy_quant.application.services.tdx_price_sync import prepare_tdx_prices
 
         with create_session_factory(engine)() as session:
             checked_at = datetime.now(UTC)
+            store = SqlAlchemyMarketDataStore(session)
+            payload = (directory / "gbbq.zip").read_bytes()
+            sync_tdx_candidates(store, payload, checked_at)
             prepare_tdx_prices(
-                SqlAlchemyMarketDataStore(session),
-                (directory / "gbbq.zip").read_bytes(),
+                store,
+                payload,
                 checked_at,
                 apply=True,
                 force_rebuild=True,
                 catalog_checked_at=catalog_checked_at,
-            )
-            from types import SimpleNamespace
-
-            from easy_quant.infrastructure.persistence.repositories.jobs import (
-                SqlAlchemyJobRepository,
-            )
-            from easy_quant.worker.handlers.corporate_actions import enqueue_equity_enrichment
-
-            enqueue_equity_enrichment(
-                SimpleNamespace(
-                    market_data=SqlAlchemyMarketDataStore(session),
-                    jobs=SqlAlchemyJobRepository(session),
-                ),
-                datetime.now(UTC),
             )
 
     previous_handler = signal.signal(signal.SIGINT, request_stop)

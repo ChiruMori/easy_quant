@@ -182,3 +182,26 @@ def test_calendar_404_fails_without_falling_back_to_guessed_holidays(monkeypatch
         pytest.raises(RuntimeError, match="休市日历"),
     ):
         OfficialDailyFeed(client, Path("unused")).calendar()
+
+
+def test_transient_download_retries_but_rate_limit_yields_to_worker(monkeypatch):
+    from easy_quant.application.services.tdx_incremental import DailyDownloadError
+
+    delays = []
+    monkeypatch.setattr("easy_quant.infrastructure.imports.tdx_daily.sleep", delays.append)
+    monkeypatch.setattr(OfficialDailyFeed, "_save", lambda *_args: None)
+    responses = iter([503, 200, 429])
+
+    def respond(_request):
+        status = next(responses)
+        return httpx.Response(
+            status, content=zip_bytes(daily_members()), headers={"Retry-After": "600"}
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        feed = OfficialDailyFeed(client, Path("unused"))
+        assert feed.fetch(DAY) is not None
+        with pytest.raises(DailyDownloadError) as error:
+            feed.fetch(DAY)
+    assert error.value.details == {"rate_limited": True, "retry_after": "600"}
+    assert delays == [2]

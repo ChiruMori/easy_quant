@@ -7,8 +7,10 @@ from typing import Any
 
 from sqlalchemy.exc import SQLAlchemyError
 
+from easy_quant.application.ports.jobs import JobContinuation
 from easy_quant.application.ports.storage_errors import StorageFailure
-from easy_quant.application.services.acquisition import _safe_source_error
+from easy_quant.application.services.acquisition import AcquisitionFailed, _safe_source_error
+from easy_quant.application.services.tdx_incremental import DailyDownloadError
 from easy_quant.domain.market_data.calendar import TradingCalendar
 from easy_quant.domain.market_data.indices import INDEX_CATALOG
 from easy_quant.domain.scheduling.entities import Job
@@ -36,23 +38,45 @@ def register_market_data_handlers(
             else None
         )
 
+    def retry_tdx(job, result, error=None):
+        assert container is not None
+        retries = int(job.payload.get("download_retries", 0))
+        if retries < 4:
+            from easy_quant.worker.handlers.collection import retry_delay
+
+            now = container.authentication.clock.now()
+            wait = (300, 900, 1800, 3600)[retries]
+            if error is not None:
+                wait = max(wait, retry_delay(error, retries + 1, now)[0])
+            job.payload["download_retries"] = retries + 1
+            return JobContinuation(
+                {**result, "message": f"通达信增量等待重试（{wait:g}秒）"},
+                now + timedelta(seconds=wait),
+            )
+        raise AcquisitionFailed("通达信增量重试已耗尽", result)
+
     def update_tdx(job):
         if container is None or container.tdx_daily is None:
             raise RuntimeError("通达信增量更新服务未配置")
         payload = job.payload
-        result = container.tdx_daily.update(
-            start_day=date.fromisoformat(str(payload["start_day"]))
-            if payload.get("start_day")
-            else None,
-            end_day=date.fromisoformat(str(payload["end_day"])) if payload.get("end_day") else None,
-        )
-        if getattr(container, "equity_source", None) is not None:
-            from easy_quant.worker.handlers.corporate_actions import enqueue_equity_enrichment
-
-            enqueue_equity_enrichment(container, container.authentication.clock.now())
+        try:
+            result = container.tdx_daily.update(
+                start_day=date.fromisoformat(str(payload["start_day"]))
+                if payload.get("start_day")
+                else None,
+                end_day=date.fromisoformat(str(payload["end_day"]))
+                if payload.get("end_day")
+                else None,
+            )
+        except DailyDownloadError as error:
+            return retry_tdx(job, {"message": str(error)}, error)
         if result.unresolved:
-            dates = ",".join(item["day"] for item in result.unresolved)
-            raise RuntimeError(f"通达信增量存在未解决日期：{dates}；下次运行自动重试")
+            summary = asdict(result)
+            if any(item["status"] in {"pending", "download_failed"} for item in result.unresolved):
+                # 固定本次范围，补数跨日时仍针对同一交易日，成功日期按摘要跳过。
+                payload.update(start_day=result.start_day, end_day=result.end_day)
+                return retry_tdx(job, summary)
+            raise AcquisitionFailed("通达信增量存在未解决日期", summary)
         return {**asdict(result), "status": "succeeded"}
 
     registry.register("tdx-daily-update", update_tdx)

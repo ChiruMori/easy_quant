@@ -12,10 +12,16 @@ from collections.abc import Callable
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
+from time import sleep
 
 import httpx
 
-from easy_quant.application.services.tdx_incremental import DailyArchive, HolidayCalendar
+from easy_quant.application.services.tdx_incremental import (
+    DailyArchive,
+    DailyDownloadError,
+    HolidayCalendar,
+)
+from easy_quant.infrastructure.data_sources.request_budget import before_data_request
 from easy_quant.infrastructure.imports.tdx import RECORD, parse_day, stock_symbol
 
 DAILY_URL = "https://www.tdx.com.cn/products/data/data/g4day/{day}.zip"
@@ -135,22 +141,43 @@ class OfficialDailyFeed:
         self.corporate_archive = corporate_archive
 
     def _download(self, url: str) -> bytes | None:
-        try:
-            with self.client.stream("GET", url) as response:
-                if response.status_code == 404:
-                    return None
-                response.raise_for_status()
-                content = bytearray()
-                for chunk in response.iter_bytes(65536):
-                    content.extend(chunk)
-                    if len(content) > 16 * 1024 * 1024:
-                        raise ValueError("官方增量下载超过 16 MiB 限制")
-                size = response.headers.get("content-length")
-                if size is not None and len(content) != int(size):
-                    raise ValueError("官方增量下载长度不匹配")
-                return bytes(content)
-        except httpx.HTTPError as error:
-            raise RuntimeError(f"官方增量下载失败（{type(error).__name__}）") from None
+        for delay in (0, 2, 8):
+            if delay:
+                sleep(delay)
+            try:
+                return self._download_once(url)
+            except httpx.HTTPError as error:
+                status = (
+                    error.response.status_code if isinstance(error, httpx.HTTPStatusError) else None
+                )
+                if isinstance(error, httpx.HTTPStatusError) and status == 429:
+                    raise DailyDownloadError(
+                        "官方增量下载限流（HTTP 429）",
+                        retry_after=error.response.headers.get("Retry-After"),
+                        limited=True,
+                    ) from None
+                transient = status is None or status in {408, 500, 502, 503, 504}
+                if delay == 8 or not transient:
+                    reason = f"HTTP {status}" if status is not None else type(error).__name__
+                    failure = DailyDownloadError if transient else RuntimeError
+                    raise failure(f"官方增量下载失败（{reason}）") from None
+        raise AssertionError("下载循环没有结束")
+
+    def _download_once(self, url: str) -> bytes | None:
+        before_data_request()
+        with self.client.stream("GET", url) as response:
+            if response.status_code == 404:
+                return None
+            response.raise_for_status()
+            content = bytearray()
+            for chunk in response.iter_bytes(65536):
+                content.extend(chunk)
+                if len(content) > 16 * 1024 * 1024:
+                    raise ValueError("官方增量下载超过 16 MiB 限制")
+            size = response.headers.get("content-length")
+            if size is not None and len(content) != int(size):
+                raise ValueError("官方增量下载长度不匹配")
+            return bytes(content)
 
     def _save(self, name: str, payload: bytes) -> None:
         self.directory.mkdir(parents=True, exist_ok=True)
@@ -169,7 +196,7 @@ class OfficialDailyFeed:
     def calendar(self) -> HolidayCalendar:
         payload = self._download(CALENDAR_URL)
         if payload is None:
-            raise RuntimeError("官方休市日历暂不可用")
+            raise DailyDownloadError("官方休市日历暂不可用")
         try:
             calendar = parse_calendar(payload)
         except (ValueError, KeyError, UnicodeError, zipfile.BadZipFile):

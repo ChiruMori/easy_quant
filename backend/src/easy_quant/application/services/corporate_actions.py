@@ -272,15 +272,21 @@ def require_signal_quality(signals, exclusions) -> None:
 
 
 def sync_tdx_candidates(store, payload: bytes, observed_at: datetime) -> None:
-    from easy_quant.infrastructure.imports.tdx_corporate_actions import archive_candidates
+    from itertools import batched
+
+    from easy_quant.infrastructure.imports.tdx_corporate_actions import iter_archive_candidates
 
     archive_key = hashlib.sha256(payload).hexdigest()
     if any(
         row["record_key"] == archive_key for row in store.list_records("corporate-action-imports")
     ):
         return
-    rows = archive_candidates(payload, observed_at)
-    store.upsert_records(DATASET, rows, count_overwritten=False)
+    candidate_count = 0
+    for batch in batched(iter_archive_candidates(payload, observed_at), 500):
+        store.upsert_records(DATASET, list(batch), count_overwritten=False)
+        candidate_count += len(batch)
+    if not candidate_count:
+        raise ValueError("GBBQ 没有有效证券记录")
     # 只有全部候选提交成功才打归档检查点；异常时安全重试且不生成覆盖证明。
     store.upsert_records(
         "corporate-action-imports",
@@ -290,7 +296,7 @@ def sync_tdx_candidates(store, payload: bytes, observed_at: datetime) -> None:
                 "symbol": "",
                 "source": "tdx-official-gbbq",
                 "available_at": observed_at.isoformat(),
-                "candidate_count": len(rows),
+                "candidate_count": candidate_count,
                 "trusted_events_added": 0,
             }
         ],

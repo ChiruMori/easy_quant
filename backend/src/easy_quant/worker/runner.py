@@ -132,6 +132,7 @@ class Worker:
                 "market-data-acquisition",
                 "index-daily-update",
                 "tdx-equity-enrichment",
+                "tdx-daily-update",
             }
 
             def check_wait():
@@ -202,7 +203,10 @@ class Worker:
             if isinstance(exc, DomainError):
                 error["code"] = exc.code
                 error["details"] = dict(exc.details)
-                if job.payload.get("collection") and not database_error:
+                if not database_error and (
+                    job.payload.get("collection")
+                    or job.job_type in {"tdx-daily-update", "tdx-equity-enrichment"}
+                ):
                     job.result_summary = dict(exc.details)
             retry_at = None
             if (

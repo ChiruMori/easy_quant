@@ -2,12 +2,14 @@ from __future__ import annotations
 
 from contextlib import nullcontext
 from dataclasses import replace
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from typing import cast
 
 import pytest
 
+from easy_quant.application.ports.jobs import JobContinuation
+from easy_quant.application.services.acquisition import AcquisitionFailed
 from easy_quant.application.services.tdx_incremental import DayCheckpoint, TdxDailyUpdateService
 from easy_quant.domain.scheduling.entities import Job
 from easy_quant.infrastructure.imports.tdx_daily import parse_calendar, parse_daily
@@ -189,16 +191,39 @@ def test_missing_full_baseline_and_excessive_range_fail_before_network() -> None
     assert not feed.requested
 
 
-def test_worker_reports_unresolved_dates_as_failure_and_can_retry() -> None:
+def test_worker_persists_unresolved_dates_in_bounded_retry() -> None:
     feed, store = Feed(), Store()
     registry = JobHandlerRegistry()
-    register_market_data_handlers(registry, SimpleNamespace(tdx_daily=service(feed, store)))
-    handler = registry.get("tdx-daily-update")
-    with pytest.raises(RuntimeError, match="未解决"):
-        handler(
-            cast(Job, SimpleNamespace(payload={"start_day": "2026-09-29", "end_day": "2026-09-30"}))
-        )
-    result = handler(
-        cast(Job, SimpleNamespace(payload={"start_day": "2026-09-30", "end_day": "2026-09-30"}))
+    updater = service(feed, store)
+    register_market_data_handlers(
+        registry,
+        SimpleNamespace(tdx_daily=updater, authentication=SimpleNamespace(clock=updater)),
     )
-    assert result is not None and result["status"] == "succeeded"
+    handler = registry.get("tdx-daily-update")
+    job = cast(Job, SimpleNamespace(payload={"start_day": "2026-09-29", "end_day": "2026-09-30"}))
+    for minutes in (5, 15, 30, 60):
+        result = handler(job)
+        assert isinstance(result, JobContinuation)
+        assert result.resume_at == updater.now() + timedelta(minutes=minutes)
+        assert result.summary["unresolved"] == [{"day": "2026-09-29", "status": "pending"}]
+    with pytest.raises(AcquisitionFailed, match="重试已耗尽"):
+        handler(job)
+    assert store.states[DAY].status == "succeeded"
+
+
+def test_failed_revalidation_preserves_previously_committed_day(monkeypatch):
+    from easy_quant.application.services.tdx_incremental import DailyDownloadError
+
+    feed, store = Feed(), Store()
+    updater = service(feed, store)
+    updater.update(start_day=DAY, end_day=DAY)
+    checkpoint = store.states[DAY]
+
+    def unavailable(_day):
+        raise DailyDownloadError("官方增量下载失败（ConnectError）")
+
+    monkeypatch.setattr(feed, "fetch", unavailable)
+    result = updater.update(start_day=DAY, end_day=DAY)
+    assert result.unresolved[0]["status"] == "download_failed"
+    assert store.states[DAY] == checkpoint
+    assert len(store.bars) == 2

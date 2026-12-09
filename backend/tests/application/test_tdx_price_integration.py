@@ -47,7 +47,8 @@ def store_with_prices():
 
 def prepare(store, candidates, now=AS_OF, **kwargs):
     with patch(
-        "easy_quant.application.services.tdx_price_sync.archive_candidates", return_value=candidates
+        "easy_quant.application.services.tdx_price_sync.iter_archive_candidates",
+        return_value=candidates,
     ):
         return prepare_tdx_prices(store, b"fixed-offline-archive", now, **kwargs)
 

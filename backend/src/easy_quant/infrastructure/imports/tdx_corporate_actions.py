@@ -8,6 +8,7 @@ import io
 import math
 import struct
 import zipfile
+from collections.abc import Iterator
 from datetime import datetime
 from importlib.resources import files
 
@@ -59,6 +60,14 @@ def decode_records(content: bytes):
 def archive_candidates(
     payload: bytes, observed_at: datetime, symbols: set[str] | None = None
 ) -> list[dict]:
+    return list(iter_archive_candidates(payload, observed_at, symbols))
+
+
+def iter_archive_candidates(
+    payload: bytes,
+    observed_at: datetime,
+    symbols: set[str] | None = None,
+) -> Iterator[dict]:
     with zipfile.ZipFile(io.BytesIO(payload)) as archive:
         names = archive.namelist()
         if names.count("gbbq") != 1 or archive.getinfo("gbbq").file_size > 32 * 1024 * 1024:
@@ -66,7 +75,6 @@ def archive_candidates(
         content = archive.read("gbbq")
         snapshot_day = datetime(*archive.getinfo("gbbq").date_time).date().isoformat()
     digest = hashlib.sha256(content).hexdigest()
-    rows = []
     for symbol, ex_date, category, values in decode_records(content):
         if symbols is not None and symbol not in symbols:
             continue
@@ -98,7 +106,6 @@ def archive_candidates(
                 if key not in {"archive_identity", "available_at"}
             }
         )
-        rows.append(row)
         # 归档时间只用于操作覆盖边界，不改变既有候选的经济内容身份。
         row["archive_snapshot_day"] = snapshot_day
-    return rows
+        yield row
