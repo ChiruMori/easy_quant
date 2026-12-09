@@ -136,9 +136,11 @@ class OfficialDailyFeed:
         directory: Path,
         *,
         corporate_archive: Callable[[bytes], None] | None = None,
+        keep_alive: Callable[[], None] = lambda: None,
     ) -> None:
         self.client, self.directory = client, directory
         self.corporate_archive = corporate_archive
+        self.keep_alive = keep_alive
 
     def _download(self, url: str) -> bytes | None:
         for delay in (0, 2, 8):
@@ -164,6 +166,7 @@ class OfficialDailyFeed:
         raise AssertionError("下载循环没有结束")
 
     def _download_once(self, url: str) -> bytes | None:
+        self.keep_alive()
         before_data_request()
         with self.client.stream("GET", url) as response:
             if response.status_code == 404:

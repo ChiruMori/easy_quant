@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import date, datetime
+from time import monotonic
 from typing import cast
 
 from sqlalchemy import Table, func, or_, select, text
@@ -29,6 +30,7 @@ class SqlDailyStore:
     def __init__(self, factory: sessionmaker[Session], now: Callable[[], datetime]) -> None:
         self.factory, self.now = factory, now
         self._lock_session: Session | None = None
+        self._lock_checked = 0.0
 
     @contextmanager
     def exclusive(self) -> Iterator[None]:
@@ -37,6 +39,7 @@ class SqlDailyStore:
                 if session.scalar(text(f"SELECT GET_LOCK({_LOCK}, 0)")) != 1:
                     raise RuntimeError("另一个通达信更新任务正在执行，请稍后重试")
                 self._lock_session = session
+                self._lock_checked = monotonic()
                 try:
                     yield
                 finally:
@@ -131,6 +134,10 @@ class SqlDailyStore:
         except SQLAlchemyError as error:
             raise RuntimeError(f"日期检查点保存失败（{type(error).__name__}）") from None
 
+    def keep_alive(self) -> None:
+        if self._lock_session is not None and monotonic() - self._lock_checked >= 20:
+            self._ensure_lock()
+
     def _ensure_lock(self) -> None:
         if (
             self._lock_session is not None
@@ -138,6 +145,7 @@ class SqlDailyStore:
             != 1
         ):
             raise RuntimeError("通达信更新数据库锁已丢失，请重跑恢复")
+        self._lock_checked = monotonic()
 
     def _save_checkpoint(
         self, session: Session, day: date, status: str, reason: str, digest: str | None, rows: int

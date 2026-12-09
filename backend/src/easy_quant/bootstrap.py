@@ -357,6 +357,7 @@ def build_container(settings: Settings | None = None) -> Container:
 
     container.equity_source = CninfoEquitySource()
     catalog_checked_at = None
+    daily_store = SqlDailyStore(create_session_factory(engine), SystemClock().now)
 
     def receive_corporate_archive(_payload):
         nonlocal catalog_checked_at
@@ -370,7 +371,9 @@ def build_container(settings: Settings | None = None) -> Container:
             session.expire_all()
             checked_at = SystemClock().now()
             payload = archive.read_bytes()
-            sync_tdx_candidates(container.market_data, payload, checked_at)
+            sync_tdx_candidates(
+                container.market_data, payload, checked_at, keep_alive=daily_store.keep_alive
+            )
             prepare_tdx_prices(
                 container.market_data,
                 payload,
@@ -378,6 +381,7 @@ def build_container(settings: Settings | None = None) -> Container:
                 apply=True,
                 force_rebuild=True,
                 catalog_checked_at=catalog_checked_at,
+                progress=lambda _item: daily_store.keep_alive(),
             )
 
     container.tdx_daily = TdxDailyUpdateService(
@@ -385,8 +389,9 @@ def build_container(settings: Settings | None = None) -> Container:
             httpx.Client(timeout=60, follow_redirects=True, trust_env=False),
             BACKEND_ROOT / ".local-data/tdx/daily",
             corporate_archive=receive_corporate_archive,
+            keep_alive=daily_store.keep_alive,
         ),
-        SqlDailyStore(create_session_factory(engine), SystemClock().now),
+        daily_store,
         SystemClock().now,
         after_update=publish_tdx_prices,
     )

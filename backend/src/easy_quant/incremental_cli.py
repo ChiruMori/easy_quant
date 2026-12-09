@@ -44,6 +44,7 @@ def main() -> int:
             raise KeyboardInterrupt
 
     catalog_checked_at = None
+    daily_store = SqlDailyStore(create_session_factory(engine), lambda: datetime.now(UTC))
 
     def corporate_archive(_payload: bytes) -> None:
         nonlocal catalog_checked_at
@@ -56,7 +57,7 @@ def main() -> int:
             checked_at = datetime.now(UTC)
             store = SqlAlchemyMarketDataStore(session)
             payload = (directory / "gbbq.zip").read_bytes()
-            sync_tdx_candidates(store, payload, checked_at)
+            sync_tdx_candidates(store, payload, checked_at, keep_alive=daily_store.keep_alive)
             prepare_tdx_prices(
                 store,
                 payload,
@@ -64,14 +65,20 @@ def main() -> int:
                 apply=True,
                 force_rebuild=True,
                 catalog_checked_at=catalog_checked_at,
+                progress=lambda _item: daily_store.keep_alive(),
             )
 
     previous_handler = signal.signal(signal.SIGINT, request_stop)
     try:
         with httpx.Client(timeout=60, follow_redirects=True, trust_env=False) as client:
             service = TdxDailyUpdateService(
-                OfficialDailyFeed(client, directory, corporate_archive=corporate_archive),
-                SqlDailyStore(create_session_factory(engine), lambda: datetime.now(UTC)),
+                OfficialDailyFeed(
+                    client,
+                    directory,
+                    corporate_archive=corporate_archive,
+                    keep_alive=daily_store.keep_alive,
+                ),
+                daily_store,
                 lambda: datetime.now(UTC),
                 after_update=publish_tdx_prices,
             )

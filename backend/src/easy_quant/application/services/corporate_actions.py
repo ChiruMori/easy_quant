@@ -271,7 +271,9 @@ def require_signal_quality(signals, exclusions) -> None:
         raise StateConflictError("策略信号涉及尚未解决的价格事件", {"issues": problems})
 
 
-def sync_tdx_candidates(store, payload: bytes, observed_at: datetime) -> None:
+def sync_tdx_candidates(
+    store, payload: bytes, observed_at: datetime, *, keep_alive=lambda: None
+) -> None:
     from itertools import batched
 
     from easy_quant.infrastructure.imports.tdx_corporate_actions import iter_archive_candidates
@@ -283,6 +285,7 @@ def sync_tdx_candidates(store, payload: bytes, observed_at: datetime) -> None:
         return
     candidate_count = 0
     for batch in batched(iter_archive_candidates(payload, observed_at), 500):
+        keep_alive()
         store.upsert_records(DATASET, list(batch), count_overwritten=False)
         candidate_count += len(batch)
     if not candidate_count:
