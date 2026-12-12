@@ -357,12 +357,11 @@ def build_container(settings: Settings | None = None) -> Container:
 
     container.equity_source = CninfoEquitySource()
     catalog_checked_at = None
+    daily_store = SqlDailyStore(create_session_factory(engine), SystemClock().now)
 
-    def receive_corporate_archive(payload):
+    def receive_corporate_archive(_payload):
         nonlocal catalog_checked_at
-        checked_at = SystemClock().now()
-        sync_tdx_candidates(container.market_data, payload, checked_at)
-        catalog_checked_at = checked_at
+        catalog_checked_at = SystemClock().now()
 
     def publish_tdx_prices():
         from easy_quant.application.services.tdx_price_sync import prepare_tdx_prices
@@ -371,13 +370,18 @@ def build_container(settings: Settings | None = None) -> Container:
         if archive.exists():
             session.expire_all()
             checked_at = SystemClock().now()
+            payload = archive.read_bytes()
+            sync_tdx_candidates(
+                container.market_data, payload, checked_at, keep_alive=daily_store.keep_alive
+            )
             prepare_tdx_prices(
                 container.market_data,
-                archive.read_bytes(),
+                payload,
                 checked_at,
                 apply=True,
                 force_rebuild=True,
                 catalog_checked_at=catalog_checked_at,
+                progress=lambda _item: daily_store.keep_alive(),
             )
 
     container.tdx_daily = TdxDailyUpdateService(
@@ -385,8 +389,9 @@ def build_container(settings: Settings | None = None) -> Container:
             httpx.Client(timeout=60, follow_redirects=True, trust_env=False),
             BACKEND_ROOT / ".local-data/tdx/daily",
             corporate_archive=receive_corporate_archive,
+            keep_alive=daily_store.keep_alive,
         ),
-        SqlDailyStore(create_session_factory(engine), SystemClock().now),
+        daily_store,
         SystemClock().now,
         after_update=publish_tdx_prices,
     )
@@ -504,15 +509,21 @@ def _build_market_data_sync(container: Container, raw_cache: Any) -> MarketDataS
 
         rows = []
         before_data_request()
-        for _, industry in ak.sw_index_first_info().iterrows():
-            code = str(industry["行业代码"]).split(".")[0]
+        catalog = ak.index_realtime_sw(symbol="一级行业")
+        codes = catalog["指数代码"].astype(str).str.split(".").str[0]
+        if len(codes) != 31 or codes.nunique() != 31 or not codes.str.fullmatch(r"801\d{3}").all():
+            raise ValueError("申万一级行业目录不完整")
+        for code, name in zip(codes, catalog["指数名称"], strict=True):
             before_data_request()
-            for _, member in ak.index_component_sw(symbol=code).iterrows():
+            members = ak.index_component_sw(symbol=code)
+            if members.empty:
+                raise ValueError(f"申万行业 {code} 成分为空")
+            for _, member in members.iterrows():
                 rows.append(
                     {
                         "symbol": str(member["证券代码"]).zfill(6),
                         "industry_code": code,
-                        "industry_name": str(industry["行业名称"]),
+                        "industry_name": str(name),
                         "classification": "sw",
                         "level": 1,
                     }

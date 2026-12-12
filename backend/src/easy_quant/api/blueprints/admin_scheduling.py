@@ -22,6 +22,7 @@ def validate_schedule(payload):
         "market-data-acquisition",
         "market-data-nightly",
         "tdx-daily-update",
+        "tdx-equity-enrichment",
         "index-daily-update",
     }:
         raise ValidationError("不支持的任务类型")
@@ -169,6 +170,7 @@ def run_schedule(schedule_id: str):
         "market-data-acquisition",
         "market-data-nightly",
         "tdx-daily-update",
+        "tdx-equity-enrichment",
         "index-daily-update",
         "live-analysis",
     }:

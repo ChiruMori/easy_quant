@@ -88,3 +88,21 @@ def test_lost_database_lock_refuses_new_daily_transaction() -> None:
     with pytest.raises(RuntimeError, match="锁已丢失"):
         store.write_day(parse_daily(zip_bytes(daily_members()), DAY))
     assert not factory.transaction.writes
+
+
+def test_long_price_publication_checks_its_database_lock_at_bounded_intervals(monkeypatch):
+    calls = []
+    ticks = iter([5.0, 25.0, 25.0, 30.0])
+    monkeypatch.setattr(
+        "easy_quant.infrastructure.persistence.repositories.tdx_daily.monotonic",
+        lambda: next(ticks),
+    )
+    store = SqlDailyStore(
+        cast(sessionmaker[Session], None), lambda: datetime(2026, 10, 2, tzinfo=UTC)
+    )
+    store._lock_session = cast(
+        Session, type("ActiveLock", (), {"scalar": lambda *_args: calls.append(1) or 1})()
+    )
+    for _ in range(3):
+        store.keep_alive()
+    assert calls == [1]

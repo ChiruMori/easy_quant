@@ -5,6 +5,7 @@ from datetime import date, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from zoneinfo import ZoneInfo
 
+import httpx
 from sqlalchemy.exc import SQLAlchemyError
 
 from easy_quant.application.ports.jobs import JobContinuation
@@ -226,12 +227,37 @@ def collect(container, job, enabled_sources):
         if container.database_session is not None:
             container.database_session.rollback()
         state["retries"] += 1
-        if state["retries"] < 3:
-            wait, limited = retry_delay(
-                error, state["retries"], container.authentication.clock.now()
+        attempt = state["retries"]
+        wait, limited = retry_delay(error, attempt, container.authentication.clock.now())
+        # 连接、DNS 和读取中断会跨越短重试窗口。保留当前页，进入分钟级退避。
+        details = getattr(error, "details", {}) or {}
+        attempts = details.get("attempts", [])
+        failure = " ".join(
+            [_safe_source_error(error), *(str(item.get("message", "")) for item in attempts)]
+        ).lower()
+        status = getattr(getattr(error, "response", None), "status_code", None)
+        transient = (
+            limited
+            or status in {408, 500, 502, 503, 504}
+            or isinstance(error, OSError | httpx.TransportError)
+            or any(
+                marker in failure
+                for marker in (
+                    "connecterror",
+                    "readtimeout",
+                    "network is unreachable",
+                    "name resolution",
+                    "connection reset",
+                    "timed out",
+                )
             )
+        )
+        maximum = 5 if transient else 3
+        if attempt < maximum:
+            if attempt >= 3:
+                wait = max(wait, 300 * (attempt - 2))
             message = (
-                f"{'来源限流' if limited else '来源失败'}，{wait:g}秒后重试（{state['retries']}/3）"
+                f"{'来源限流' if limited else '来源失败'}，{wait:g}秒后重试（{attempt}/{maximum}）"
             )
             return JobContinuation(
                 {**summary(state, work, message), "retry_after_seconds": wait},
