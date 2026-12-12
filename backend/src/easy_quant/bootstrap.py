@@ -509,15 +509,21 @@ def _build_market_data_sync(container: Container, raw_cache: Any) -> MarketDataS
 
         rows = []
         before_data_request()
-        for _, industry in ak.sw_index_first_info().iterrows():
-            code = str(industry["行业代码"]).split(".")[0]
+        catalog = ak.index_realtime_sw(symbol="一级行业")
+        codes = catalog["指数代码"].astype(str).str.split(".").str[0]
+        if len(codes) != 31 or codes.nunique() != 31 or not codes.str.fullmatch(r"801\d{3}").all():
+            raise ValueError("申万一级行业目录不完整")
+        for code, name in zip(codes, catalog["指数名称"], strict=True):
             before_data_request()
-            for _, member in ak.index_component_sw(symbol=code).iterrows():
+            members = ak.index_component_sw(symbol=code)
+            if members.empty:
+                raise ValueError(f"申万行业 {code} 成分为空")
+            for _, member in members.iterrows():
                 rows.append(
                     {
                         "symbol": str(member["证券代码"]).zfill(6),
                         "industry_code": code,
-                        "industry_name": str(industry["行业名称"]),
+                        "industry_name": str(name),
                         "classification": "sw",
                         "level": 1,
                     }

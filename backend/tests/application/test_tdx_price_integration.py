@@ -243,15 +243,11 @@ def test_equity_source_timeout_is_killed_without_inheriting_application_secrets(
         CninfoEquitySource().fetch("000001")
 
 
-def test_equity_background_job_resumes_and_does_not_duplicate_completed_source_requests():
+def test_equity_background_job_reuses_checks_and_replaces_legacy_scope():
     from types import SimpleNamespace
 
-    from easy_quant.application.ports.jobs import JobContinuation
-    from easy_quant.infrastructure.persistence.repositories.jobs import InMemoryJobRepository
-    from easy_quant.worker.handlers.corporate_actions import (
-        enqueue_equity_enrichment,
-        register_corporate_action_handlers,
-    )
+    from easy_quant.domain.scheduling.entities import Job
+    from easy_quant.worker.handlers.corporate_actions import register_corporate_action_handlers
     from easy_quant.worker.registry import JobHandlerRegistry
 
     store = store_with_prices()
@@ -267,24 +263,56 @@ def test_equity_background_job_resumes_and_does_not_duplicate_completed_source_r
     source = Source()
     container = SimpleNamespace(
         market_data=store,
-        jobs=InMemoryJobRepository(),
         equity_source=source,
         authentication=SimpleNamespace(clock=SimpleNamespace(now=lambda: AS_OF)),
     )
-    job = enqueue_equity_enrichment(container, AS_OF)
-    assert enqueue_equity_enrichment(container, AS_OF).id == job.id
     registry = JobHandlerRegistry()
     register_corporate_action_handlers(registry, container)
     handler = registry.get("tdx-equity-enrichment")
-    result = handler(job)
-    assert isinstance(result, JobContinuation) and job.payload["cursor"] == 1
+    job = Job("old", "tdx-equity-enrichment", "old", {"symbols": ["600519"], "cursor": 1}, AS_OF)
     completed = handler(job)
     assert isinstance(completed, dict) and completed["completed"] == 1
+    assert completed["unresolved"] == 1 and source.calls == 1
+    fresh = handler(Job("new", job.job_type, "new", {}, AS_OF))
+    assert isinstance(fresh, dict) and fresh["total"] == 0
     assert source.calls == 1
-    # 历史缺口按周期自动复查，不会每次调度重新抓全历史。
-    next_job = enqueue_equity_enrichment(container, AS_OF + timedelta(days=1))
-    handler(next_job)
-    assert source.calls == 1
+
+
+def test_equity_background_job_stops_on_consecutive_failures_and_bounds_scope(monkeypatch):
+    from types import SimpleNamespace
+
+    from easy_quant.application.ports.jobs import JobContinuation
+    from easy_quant.application.services.acquisition import AcquisitionFailed
+    from easy_quant.domain.scheduling.entities import Job
+    from easy_quant.worker.handlers import corporate_actions
+    from easy_quant.worker.registry import JobHandlerRegistry
+
+    symbols = [f"{index:06}" for index in range(30)]
+    monkeypatch.setattr(corporate_actions, "recent_evidence_symbols", lambda *_: symbols)
+    calls = []
+
+    def fail(_store, _source, symbol, _now, **_options):
+        calls.append(symbol)
+        raise RuntimeError("上游不可用")
+
+    monkeypatch.setattr(corporate_actions, "enrich_tdx_equity", fail)
+    container = SimpleNamespace(
+        market_data=object(),
+        equity_source=object(),
+        authentication=SimpleNamespace(clock=SimpleNamespace(now=lambda: AS_OF)),
+    )
+    registry = JobHandlerRegistry()
+    corporate_actions.register_corporate_action_handlers(registry, container)
+    job = Job("test", "tdx-equity-enrichment", "test", {}, AS_OF)
+    handler = registry.get(job.job_type)
+    assert isinstance(handler(job), JobContinuation)
+    assert len(job.payload["equity_scope_v2"]["symbols"]) == 12
+    assert isinstance(handler(job), JobContinuation)
+    with pytest.raises(AcquisitionFailed, match="连续失败") as error:
+        handler(job)
+    assert calls == symbols[:3]
+    assert error.value.details["deferred"] == 27
+    assert error.value.details["failed"] == calls
 
 
 def test_archive_snapshot_limits_coverage_even_when_imported_later():

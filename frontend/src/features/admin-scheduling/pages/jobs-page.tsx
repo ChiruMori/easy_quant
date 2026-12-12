@@ -141,7 +141,7 @@ export function JobsPage() {
                     (job.result_summary?.skipped ? String(job.result_summary.skipped) : null) ||
                     (job.job_type === "tdx-equity-enrichment" &&
                     job.result_summary?.total !== undefined
-                      ? `已检查 ${Number(job.result_summary.completed ?? 0)} / ${Number(job.result_summary.total ?? 0)} 只；新增权益 ${Number(job.result_summary.added ?? 0)} 条；公告证据缺口 ${Number(job.result_summary.unresolved ?? 0)} 条；请求失败 ${Array.isArray(job.result_summary.failed) ? job.result_summary.failed.length : 0} 只${job.result_summary.status === "partial" ? "（存在缺口）" : ""}`
+                      ? `已检查 ${Number(job.result_summary.completed ?? 0)} / ${Number(job.result_summary.total ?? 0)} 只；新增权益 ${Number(job.result_summary.added ?? 0)} 条；公告证据缺口 ${Number(job.result_summary.unresolved ?? 0)} 条；请求失败 ${Array.isArray(job.result_summary.failed) ? job.result_summary.failed.length : 0} 只${Number(job.result_summary.deferred ?? 0) > 0 ? `；本轮未处理 ${Number(job.result_summary.deferred)} 只` : ""}${job.error_summary?.message ? `；${job.error_summary.message}` : job.result_summary.status === "partial" ? "（存在缺口）" : ""}`
                       : job.job_type === "tdx-daily-update" && job.result_summary
                         ? job.result_summary.message
                           ? String(job.result_summary.message)
