@@ -34,11 +34,29 @@ from tests.fakes.platform import make_test_container
 
 
 def test_runtime_snapshot_can_limit_records_to_the_requested_symbols():
-    store = InMemoryMarketDataStore({}, {}, set())
+    class BulkStore(InMemoryMarketDataStore):
+        def list_records_for_symbols(self, dataset_key, symbols, *, record_kinds=None):
+            wanted = set(symbols)
+            return [
+                row
+                for (dataset, _), row in self.market_records.items()
+                if dataset == dataset_key
+                and row.get("symbol") in wanted
+                and (record_kinds is None or row.get("record_kind") in record_kinds)
+            ]
+
+    store = BulkStore({}, {}, set())
     included = event()
     excluded = event(symbol="000002", event_id="000002:2026-09-22")
+    candidate = {
+        "record_key": "candidate-000001",
+        "symbol": "000001",
+        "record_kind": "candidate",
+        "price_event_candidate": True,
+    }
     store.market_records[(DATASET, included["record_key"])] = included
     store.market_records[(DATASET, excluded["record_key"])] = excluded
+    store.market_records[(DATASET, candidate["record_key"])] = candidate
     store.market_records[(TDX_PRICE_DATASET, "price-000001")] = {
         "record_key": "price-000001",
         "symbol": "000001",
@@ -50,7 +68,7 @@ def test_runtime_snapshot_can_limit_records_to_the_requested_symbols():
         "record_kind": "equity_check",
     }
 
-    snapshot = runtime_snapshot(store, {"000001"})
+    snapshot = runtime_snapshot(store, {"000001"}, include_candidates=False)
 
     assert {row["record_key"] for row in snapshot["corporate_actions"]} == {
         included["record_key"],

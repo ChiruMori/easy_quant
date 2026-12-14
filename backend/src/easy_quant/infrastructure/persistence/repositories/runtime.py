@@ -1255,7 +1255,13 @@ class SqlAlchemyMarketDataStore:
         values = [row for row in values if symbol is None or row.get("symbol") == symbol]
         return status_changes(values) if dataset_key == "security-status" else values
 
-    def list_records_for_symbols(self, dataset_key: str, symbols: Iterable[str]):
+    def list_records_for_symbols(
+        self,
+        dataset_key: str,
+        symbols: Iterable[str],
+        *,
+        record_kinds: set[str] | None = None,
+    ):
         wanted = sorted(set(symbols))
         if not wanted:
             return []
@@ -1271,6 +1277,12 @@ class SqlAlchemyMarketDataStore:
                 .order_by(JsonMarketRecordModel.available_at, JsonMarketRecordModel.record_key)
                 .execution_options(yield_per=500)
             )
+            if record_kinds is not None:
+                statement = statement.where(
+                    func.json_unquote(
+                        func.json_extract(JsonMarketRecordModel.payload_json, "$.record_kind")
+                    ).in_(record_kinds)
+                )
             rows.extend(self.session.scalars(statement))
 
         return [

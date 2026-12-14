@@ -133,7 +133,9 @@ def _execute_strategy_tick(
     profile.enter("context")
     corporate_started = perf_counter()
     corporate_snapshot = runtime_snapshot(
-        container.market_data, {str(row["symbol"]) for row in bars}
+        container.market_data,
+        {str(row["symbol"]) for row in bars},
+        include_candidates=False,
     )
     logger.info(
         "快测公司行为已读取 job_id=%s symbols=%d rows=%d seconds=%.3f",

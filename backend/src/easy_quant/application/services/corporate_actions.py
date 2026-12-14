@@ -164,7 +164,7 @@ def dividend_candidates(rows: list[dict]) -> list[dict]:
     return output
 
 
-def runtime_snapshot(store, symbols=None, *, check=lambda: None) -> dict:
+def runtime_snapshot(store, symbols=None, *, check=lambda: None, include_candidates=True) -> dict:
     # 完整性证明和晚到记录亦须进入审计快照；经济事件由领域层按时点选择。
     records = []
     from easy_quant.domain.market_data.research_actions import TDX_PRICE_DATASET
@@ -174,9 +174,14 @@ def runtime_snapshot(store, symbols=None, *, check=lambda: None) -> dict:
         wanted = sorted(set(symbols))
         for dataset in (DATASET, TDX_PRICE_DATASET, "tdx-equity-checks"):
             check()
+            rows = (
+                bulk_symbols(dataset, wanted)
+                if dataset != DATASET or include_candidates
+                else bulk_symbols(dataset, wanted, record_kinds={"event", "coverage"})
+            )
             records.extend(
                 row
-                for row in bulk_symbols(dataset, wanted)
+                for row in rows
                 if dataset != DATASET or row.get("price_event_candidate") is not False
             )
         check()
