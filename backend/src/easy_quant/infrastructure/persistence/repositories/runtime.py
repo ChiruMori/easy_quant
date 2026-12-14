@@ -1257,39 +1257,45 @@ class SqlAlchemyMarketDataStore:
 
     def list_records_for_symbols(
         self,
-        dataset_key: str,
+        dataset_keys: Iterable[str],
         symbols: Iterable[str],
         *,
-        record_kinds: set[str] | None = None,
-    ):
+        record_kinds_by_dataset: dict[str, set[str]] | None = None,
+    ) -> dict[str, list[dict[str, Any]]]:
+        datasets = sorted(set(dataset_keys))
         wanted = sorted(set(symbols))
-        if not wanted:
-            return []
+        if not datasets or not wanted:
+            return {}
 
-        rows = []
-        for offset in range(0, len(wanted), 500):
+        result: dict[str, list[dict[str, Any]]] = {dataset: [] for dataset in datasets}
+        for offset in range(0, len(wanted), 2000):
             statement = (
-                select(JsonMarketRecordModel)
+                select(JsonMarketRecordModel.dataset_key, JsonMarketRecordModel.payload_json)
                 .where(
-                    JsonMarketRecordModel.dataset_key == dataset_key,
-                    JsonMarketRecordModel.symbol.in_(wanted[offset : offset + 500]),
+                    JsonMarketRecordModel.dataset_key.in_(datasets),
+                    JsonMarketRecordModel.symbol.in_(wanted[offset : offset + 2000]),
                 )
-                .order_by(JsonMarketRecordModel.available_at, JsonMarketRecordModel.record_key)
                 .execution_options(yield_per=500)
             )
-            if record_kinds is not None:
-                statement = statement.where(
-                    func.json_unquote(
-                        func.json_extract(JsonMarketRecordModel.payload_json, "$.record_kind")
-                    ).in_(record_kinds)
-                )
-            rows.extend(self.session.scalars(statement))
-
-        return [
-            decoded
-            for row in rows
-            if (decoded := decode_record(row.payload_json)).get("symbol") in wanted
-        ]
+            if record_kinds_by_dataset:
+                kind_filters = []
+                for dataset, kinds in record_kinds_by_dataset.items():
+                    if dataset in datasets:
+                        kind_filters.append(
+                            (JsonMarketRecordModel.dataset_key == dataset)
+                            & func.json_unquote(
+                                func.json_extract(
+                                    JsonMarketRecordModel.payload_json, "$.record_kind"
+                                )
+                            ).in_(kinds)
+                        )
+                unrestricted = set(datasets) - set(record_kinds_by_dataset)
+                if unrestricted:
+                    kind_filters.append(JsonMarketRecordModel.dataset_key.in_(unrestricted))
+                statement = statement.where(or_(*kind_filters))
+            for dataset, payload in self.session.execute(statement):
+                result[str(dataset)].append(decode_record(payload))
+        return result
 
     def record_series(self, dataset: str, symbol: str, as_of: datetime):
         Record = JsonMarketRecordModel

@@ -35,15 +35,18 @@ from tests.fakes.platform import make_test_container
 
 def test_runtime_snapshot_can_limit_records_to_the_requested_symbols():
     class BulkStore(InMemoryMarketDataStore):
-        def list_records_for_symbols(self, dataset_key, symbols, *, record_kinds=None):
+        def list_records_for_symbols(self, dataset_keys, symbols, *, record_kinds_by_dataset=None):
             wanted = set(symbols)
-            return [
-                row
-                for (dataset, _), row in self.market_records.items()
-                if dataset == dataset_key
-                and row.get("symbol") in wanted
-                and (record_kinds is None or row.get("record_kind") in record_kinds)
-            ]
+            result = {dataset: [] for dataset in dataset_keys}
+            for (dataset, _), row in self.market_records.items():
+                kinds = (record_kinds_by_dataset or {}).get(dataset)
+                if (
+                    dataset in result
+                    and row.get("symbol") in wanted
+                    and (kinds is None or row.get("record_kind") in kinds)
+                ):
+                    result[dataset].append(row)
+            return result
 
     store = BulkStore({}, {}, set())
     included = event()

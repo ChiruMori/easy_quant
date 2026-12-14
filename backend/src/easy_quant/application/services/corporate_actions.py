@@ -172,16 +172,18 @@ def runtime_snapshot(store, symbols=None, *, check=lambda: None, include_candida
     bulk_symbols = getattr(store, "list_records_for_symbols", None)
     if symbols is not None and bulk_symbols is not None:
         wanted = sorted(set(symbols))
+        check()
+        rows_by_dataset = bulk_symbols(
+            (DATASET, TDX_PRICE_DATASET, "tdx-equity-checks"),
+            wanted,
+            record_kinds_by_dataset={DATASET: {"event", "coverage"}}
+            if not include_candidates
+            else None,
+        )
         for dataset in (DATASET, TDX_PRICE_DATASET, "tdx-equity-checks"):
-            check()
-            rows = (
-                bulk_symbols(dataset, wanted)
-                if dataset != DATASET or include_candidates
-                else bulk_symbols(dataset, wanted, record_kinds={"event", "coverage"})
-            )
             records.extend(
                 row
-                for row in rows
+                for row in rows_by_dataset.get(dataset, [])
                 if dataset != DATASET or row.get("price_event_candidate") is not False
             )
         check()
