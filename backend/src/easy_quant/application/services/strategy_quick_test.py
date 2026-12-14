@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import logging
 from dataclasses import replace
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from time import perf_counter
 from typing import Any, cast
@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 from easy_quant.application.services.corporate_actions import (
     decision_snapshot,
+    identity,
     require_raw_bars,
     runtime_snapshot,
 )
@@ -53,6 +54,211 @@ def _visible_records(rows: list[dict[str, object]], cutoff: datetime) -> list[di
     return visible
 
 
+def _mock_quick_test_inputs(
+    trading_day: date, history_window: int, dependencies: set[str]
+) -> tuple[list[date], list[dict[str, object]], dict[str, list[dict[str, object]]], dict]:
+    """Build deterministic, self-contained quick-test inputs without reading market storage."""
+    symbols = [f"{prefix}{number:04d}" for prefix in ("00", "30", "60") for number in range(1, 9)]
+    prior_days = []
+    cursor = trading_day
+    while len(prior_days) < history_window:
+        cursor -= timedelta(days=1)
+        if cursor.weekday() < 5:
+            prior_days.append(cursor)
+    prior_days.reverse()
+    all_days = [*prior_days, trading_day]
+    timezone = ZoneInfo("Asia/Shanghai")
+    bars = []
+    for index, symbol in enumerate([*symbols, "sh000001", "sh000300"]):
+        for offset, day in enumerate(all_days):
+            base = (
+                Decimal(3000 + offset * 2)
+                if symbol == "sh000001"
+                else (Decimal(3500 + offset * 3) if symbol == "sh000300" else Decimal(10 + index))
+            )
+            close = base + Decimal(offset % 7) / Decimal("10")
+            opening = close - Decimal("0.05")
+            bars.append(
+                {
+                    "symbol": symbol,
+                    "trading_day": day.isoformat(),
+                    "open": str(opening),
+                    "high": str(close + Decimal("0.1")),
+                    "low": str(opening - Decimal("0.1")),
+                    "close": str(close),
+                    "volume": "100000",
+                    "amount": str(close * Decimal("100000")),
+                    "available_at": datetime.combine(day, time(15), timezone)
+                    .astimezone(UTC)
+                    .isoformat(),
+                    "source": "deterministic-quick-test-mock",
+                    "adjustment": "none",
+                }
+            )
+
+    records: dict[str, list[dict[str, object]]] = {
+        dataset: [] for dataset in dependencies - {"daily-bars"}
+    }
+    records["security-status"] = [
+        {
+            "record_key": f"mock-status-{symbol}",
+            "symbol": symbol,
+            "name": f"Mock {symbol}",
+            "exchange": "mock",
+            "listed_on": f"{trading_day.year - 10}-01-01",
+            "status": "active",
+            "is_st": False,
+            "available_at": datetime.combine(trading_day, time(8), timezone)
+            .astimezone(UTC)
+            .isoformat(),
+        }
+        for symbol in symbols
+    ]
+
+    latest_report_year = trading_day.year - (2 if trading_day.strftime("%m-%d") <= "04-30" else 1)
+    annual_periods = [
+        f"{year}-12-31" for year in range(latest_report_year - 2, latest_report_year + 1)
+    ]
+    report_datasets = {
+        "income-statements": {
+            "adjusted_net_profit": 100000000,
+            "net_profit": 100000000,
+            "parent_net_profit": 100000000,
+            "operating_revenue": 300000000,
+            "operating_cost": 150000000,
+            "operating_profit": 120000000,
+            "total_profit": 120000000,
+            "eps": 1,
+        },
+        "balance-sheets": {
+            "total_assets": 1000000000,
+            "total_liabilities": 300000000,
+            "total_equity": 700000000,
+            "current_assets": 500000000,
+            "current_liabilities": 200000000,
+            "inventory": 50000000,
+            "accounts_receivable": 60000000,
+        },
+        "cash-flow-statements": {
+            "operating_cash_flow": 120000000,
+            "investing_cash_flow": -20000000,
+            "financing_cash_flow": -10000000,
+        },
+    }
+    for dataset, values in report_datasets.items():
+        if dataset not in dependencies:
+            continue
+        records[dataset] = [
+            {
+                "record_key": f"mock-{dataset}-{symbol}-{period}",
+                "symbol": symbol,
+                "report_period": period,
+                "period": "annual",
+                "period_basis": "时点" if dataset == "balance-sheets" else "年初至报告期累计",
+                "statement_scope": "合并",
+                "currency": "CNY",
+                "source": "deterministic-quick-test-mock",
+                **values,
+                "available_at": datetime(int(period[:4]) + 1, 4, 30, 12, tzinfo=timezone)
+                .astimezone(UTC)
+                .isoformat(),
+            }
+            for symbol in symbols
+            for period in annual_periods
+        ]
+
+    if "market-values" in dependencies:
+        records["market-values"] = [
+            {
+                "record_key": f"mock-market-value-{symbol}",
+                "symbol": symbol,
+                "market_cap": 10000000000,
+                "circulating_market_cap": 8000000000,
+                "available_at": datetime.combine(trading_day, time(8), timezone)
+                .astimezone(UTC)
+                .isoformat(),
+            }
+            for symbol in symbols
+        ]
+    if "sw-industry-memberships" in dependencies:
+        records["sw-industry-memberships"] = [
+            {
+                "record_key": f"mock-industry-{symbol}",
+                "symbol": symbol,
+                "industry_code": "801010",
+                "industry_name": "Mock行业",
+                "available_at": datetime.combine(trading_day, time(8), timezone)
+                .astimezone(UTC)
+                .isoformat(),
+            }
+            for symbol in symbols
+        ]
+
+    events = []
+    coverage = []
+    closes = {
+        (str(row["symbol"]), str(row["trading_day"])): Decimal(str(row["close"])) for row in bars
+    }
+    for symbol in symbols:
+        event_days = (
+            (prior_days[-3] if len(prior_days) >= 3 else trading_day - timedelta(days=5)),
+            trading_day - timedelta(days=400),
+        )
+        for ex_date in event_days:
+            preceding_days = [day for day in all_days if day < ex_date]
+            previous_close = (
+                closes[(symbol, preceding_days[-1].isoformat())] if preceding_days else Decimal(10)
+            )
+            reference_price = max(Decimal("0.01"), previous_close - Decimal("0.4"))
+            event = {
+                "record_kind": "event",
+                "record_key": f"mock-event-{symbol}-{ex_date.isoformat()}",
+                "event_id": f"{symbol}:{ex_date.isoformat()}",
+                "symbol": symbol,
+                "ex_date": ex_date.isoformat(),
+                "record_date": (ex_date - timedelta(days=1)).isoformat(),
+                "available_at": datetime.combine(ex_date - timedelta(days=30), time(12), timezone)
+                .astimezone(UTC)
+                .isoformat(),
+                "status": "implemented",
+                "kinds": ["cash_dividend"],
+                "cash_per_share": "0.4",
+                "share_multiplier": "1",
+                "rights_ratio": "0",
+                "rights_price": "0",
+                "previous_close": str(previous_close),
+                "reference_price": str(reference_price),
+                "cash_pay_date": (ex_date + timedelta(days=20)).isoformat(),
+                "shares_listing_date": None,
+            }
+            events.append(event)
+        coverage.append(
+            {
+                "record_kind": "coverage",
+                "record_key": f"mock-coverage-{symbol}",
+                "symbol": symbol,
+                "start_day": (trading_day - timedelta(days=800)).isoformat(),
+                "end_day": trading_day.isoformat(),
+                "complete": True,
+                "event_keys": [
+                    event["record_key"] for event in events if event["symbol"] == symbol
+                ],
+                "available_at": datetime.combine(trading_day, time(8), timezone)
+                .astimezone(UTC)
+                .isoformat(),
+            }
+        )
+    corporate_actions = [*events, *coverage]
+    snapshot = {
+        "price_policy": "corporate-actions-v1",
+        "corporate_actions": corporate_actions,
+        "corporate_actions_sha256": identity(
+            {"records": sorted(corporate_actions, key=lambda row: str(row["record_key"]))}
+        ),
+    }
+    return prior_days, bars, records, snapshot
+
+
 def execute_strategy_tick(
     container: Any, payload: dict[str, Any], *, job_id: str = ""
 ) -> dict[str, object]:
@@ -89,61 +295,95 @@ def _execute_strategy_tick(
         raise StateConflictError("策略版本不存在")
 
     dependencies = extract_factor_dependencies(version.source_code)
-    history_window = min(extract_history_trading_days(version.source_code), 6)
+    # API/UI 显式传入 True 才启用全量确定性 Mock。内部调用未传值时保留真实数据语义。
+    allow_mock = payload.get("allow_mock") is True
+    declared_history = extract_history_trading_days(version.source_code)
+    history_window = min(max(declared_history, 64), 250) if allow_mock else min(declared_history, 6)
     profile.enter("loading_data")
-    logger.info("快测正在读取行情 job_id=%s history_days=%d", job_id, history_window)
-    trading_days = container.market_data.list_trading_days()
-    previous_days = sorted(day for day in trading_days if day < trading_day)[-history_window:]
-    page_cache = DailyBarPageCache(container.market_data)
-    excluded = currently_unavailable_symbols(container.market_data)
-    bars = [
-        row
-        for row in page_cache.days([*previous_days, trading_day])
-        if str(row["symbol"]) not in excluded
-    ]
+    mock_data_usage: list[dict[str, object]] = []
+    corporate_snapshot: dict[str, Any] = {}
+    if allow_mock:
+        previous_days, bars, generic_records, corporate_snapshot = _mock_quick_test_inputs(
+            trading_day, history_window, dependencies
+        )
+        excluded: set[str] = set()
+        logger.info(
+            "快测使用全量确定性Mock job_id=%s history_days=%d rows=%d",
+            job_id,
+            history_window,
+            len(bars),
+        )
+        mock_data_usage = [
+            {
+                "factor": "quick_test.data",
+                "symbol": "*",
+                "count": (
+                    len(bars)
+                    + sum(len(rows) for rows in generic_records.values())
+                    + len(corporate_snapshot["corporate_actions"])
+                ),
+                "datasets": sorted(
+                    {"daily-bars", "security-status", "corporate-actions", *dependencies}
+                ),
+            }
+        ]
+    else:
+        logger.info("快测正在读取行情 job_id=%s history_days=%d", job_id, history_window)
+        trading_days = container.market_data.list_trading_days()
+        previous_days = sorted(day for day in trading_days if day < trading_day)[-history_window:]
+        page_cache = DailyBarPageCache(container.market_data)
+        excluded = currently_unavailable_symbols(container.market_data)
+        bars = [
+            row
+            for row in page_cache.days([*previous_days, trading_day])
+            if str(row["symbol"]) not in excluded
+        ]
+        generic_records = {}
+        for dataset in dependencies - {"daily-bars"}:
+            rows = container.market_data.list_records(
+                dataset,
+                as_of=datetime.combine(trading_day, time.max, tzinfo=ZoneInfo("Asia/Shanghai")),
+            )
+            if not rows:
+                raise StateConflictError(
+                    f"策略运行依赖的数据集 {dataset} 尚未同步",
+                    {"dataset": dataset, "action_url": "/admin/data/acquisitions"},
+                )
+            generic_records[dataset] = [
+                row for row in rows if str(row.get("symbol", "")) not in excluded
+            ]
     read_finished = perf_counter()
     require_raw_bars(bars)
     logger.info(
-        "快测行情已读取 job_id=%s rows=%d pages=%d seconds=%.3f",
+        "快测输入准备完毕 job_id=%s rows=%d history_days=%d seconds=%.3f mock=%s",
         job_id,
         len(bars),
-        len(previous_days) + 1,
+        history_window,
         read_finished - started,
+        allow_mock,
     )
     if not any(str(row["trading_day"]) == trading_day.isoformat() for row in bars):
         raise StateConflictError(
             "所选交易日没有日线数据",
             {"trading_day": trading_day.isoformat(), "action_url": "/admin/data"},
         )
-    generic_records: dict[str, list[dict[str, object]]] = {}
-    for dataset in dependencies - {"daily-bars"}:
-        rows = container.market_data.list_records(
-            dataset, as_of=datetime.combine(trading_day, time.max, tzinfo=ZoneInfo("Asia/Shanghai"))
-        )
-        if not rows:
-            raise StateConflictError(
-                f"策略运行依赖的数据集 {dataset} 尚未同步",
-                {"dataset": dataset, "action_url": "/admin/data/acquisitions"},
-            )
-        generic_records[dataset] = [
-            row for row in rows if str(row.get("symbol", "")) not in excluded
-        ]
-
     phases = ("before_market", "on_market", "after_market")
     profile.enter("context")
     corporate_started = perf_counter()
-    corporate_snapshot = runtime_snapshot(
-        container.market_data,
-        {str(row["symbol"]) for row in bars},
-        include_candidates=False,
-    )
-    logger.info(
-        "快测公司行为已读取 job_id=%s symbols=%d rows=%d seconds=%.3f",
-        job_id,
-        len({str(row["symbol"]) for row in bars}),
-        len(corporate_snapshot["corporate_actions"]),
-        perf_counter() - corporate_started,
-    )
+    if not allow_mock:
+        corporate_snapshot = runtime_snapshot(
+            container.market_data,
+            {str(row["symbol"]) for row in bars},
+            include_candidates=False,
+        )
+    if not allow_mock:
+        logger.info(
+            "快测公司行为已读取 job_id=%s symbols=%d rows=%d seconds=%.3f",
+            job_id,
+            len({str(row["symbol"]) for row in bars}),
+            len(corporate_snapshot["corporate_actions"]),
+            perf_counter() - corporate_started,
+        )
     from easy_quant.application.services.corporate_actions import (
         require_signal_quality,
         validate_research_coverage,
@@ -305,11 +545,14 @@ def _execute_strategy_tick(
                     key: str(value) for key, value in session.portfolio.locked_shares.items()
                 },
                 runtime="quick_test",
-                allow_mock=bool(payload.get("allow_mock", True)),
+                allow_mock=allow_mock,
                 decision_at=str(context["decision_at"]),
             )
             profile.record_hook(trading_day.isoformat(), phase, hook_started)
-            mock_usage.extend(result.mock_usage)
+            phase_mock_usage = list(result.mock_usage)
+            if allow_mock and phase == "before_market":
+                phase_mock_usage = [*mock_data_usage, *phase_mock_usage]
+            mock_usage.extend(phase_mock_usage)
             phase_results.append(
                 {
                     "phase": phase,
@@ -327,7 +570,7 @@ def _execute_strategy_tick(
                     ],
                     "stdout": result.stdout,
                     "error": result.error,
-                    "mock_usage": result.mock_usage,
+                    "mock_usage": phase_mock_usage,
                     "elapsed_seconds": profile.hooks[-1]["seconds"],
                 }
             )
@@ -347,7 +590,7 @@ def _execute_strategy_tick(
         "trading_day": trading_day.isoformat(),
         "phase_results": phase_results,
         "mock_usage": mock_usage,
-        "allow_mock": bool(payload.get("allow_mock", True)),
+        "allow_mock": allow_mock,
         "code_snapshot_saved": False,
         "intraday_quote": "open-close-midpoint-v1 (contains closing information)",
         "portfolio": {

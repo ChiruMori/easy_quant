@@ -80,11 +80,11 @@ export function StrategyQuickTest({
         </Field>
         <Field orientation="horizontal">
           <Switch id="quick-test-mock" checked={allowMock} onCheckedChange={setAllowMock} />
-          <FieldLabel htmlFor="quick-test-mock">允许 Mock 补足技术指标历史</FieldLabel>
+          <FieldLabel htmlFor="quick-test-mock">使用全量确定性 Mock 数据</FieldLabel>
         </Field>
         <p className="text-xs text-muted-foreground">
-          默认允许 Mock 补足技术窗口，不补造财报。快速测试最多读取 7 个交易日（含所选日），
-          HISTORY_TRADING_DAYS 不会扩大快测窗口。正式回测与实盘使用真实数据。
+          勾选后快速测试完全使用确定性模拟的行情、基本面和公司行为数据，不读取真实市场数据。
+          关闭后读取真实数据，正式回测与实盘始终使用真实数据。
         </p>
         {(run.error || query.error) && (
           <Alert variant="destructive">
@@ -115,7 +115,7 @@ export function StrategyQuickTest({
             )}
             {result.allow_mock && (
               <Badge variant="outline">
-                Mock 模式 · 补值{" "}
+                Mock 模式 · 输入{" "}
                 {result.mock_usage?.reduce((total, row) => total + row.count, 0) ?? 0} 条
               </Badge>
             )}
