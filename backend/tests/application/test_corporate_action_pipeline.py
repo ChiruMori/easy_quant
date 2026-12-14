@@ -20,6 +20,7 @@ from easy_quant.application.services.live_corporate_actions import (
 )
 from easy_quant.application.services.recommendation_actions import actual_portfolio
 from easy_quant.domain.market_data.corporate_actions import DATASET, POLICY
+from easy_quant.domain.market_data.research_actions import TDX_PRICE_DATASET
 from easy_quant.domain.shared.errors import NotFoundError, StateConflictError, ValidationError
 from easy_quant.domain.strategies.entities import StrategyDefinition, StrategyVersion
 from easy_quant.infrastructure.imports.tdx_corporate_actions import (
@@ -30,6 +31,31 @@ from easy_quant.infrastructure.persistence.repositories.runtime import InMemoryM
 from easy_quant.strategy_api.context import RuntimeContext
 from tests.fakes.corporate_action_fixture import AS_OF, bar, coverage, event
 from tests.fakes.platform import make_test_container
+
+
+def test_runtime_snapshot_can_limit_records_to_the_requested_symbols():
+    store = InMemoryMarketDataStore({}, {}, set())
+    included = event()
+    excluded = event(symbol="000002", event_id="000002:2026-09-22")
+    store.market_records[(DATASET, included["record_key"])] = included
+    store.market_records[(DATASET, excluded["record_key"])] = excluded
+    store.market_records[(TDX_PRICE_DATASET, "price-000001")] = {
+        "record_key": "price-000001",
+        "symbol": "000001",
+        "record_kind": "tdx_price_publication",
+    }
+    store.market_records[("tdx-equity-checks", "equity-000002")] = {
+        "record_key": "equity-000002",
+        "symbol": "000002",
+        "record_kind": "equity_check",
+    }
+
+    snapshot = runtime_snapshot(store, {"000001"})
+
+    assert {row["record_key"] for row in snapshot["corporate_actions"]} == {
+        included["record_key"],
+        "price-000001",
+    }
 
 
 def test_import_dry_run_immutable_retry_and_no_guessed_coverage():

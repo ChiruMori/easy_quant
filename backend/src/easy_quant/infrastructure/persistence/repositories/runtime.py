@@ -1255,6 +1255,30 @@ class SqlAlchemyMarketDataStore:
         values = [row for row in values if symbol is None or row.get("symbol") == symbol]
         return status_changes(values) if dataset_key == "security-status" else values
 
+    def list_records_for_symbols(self, dataset_key: str, symbols: Iterable[str]):
+        wanted = sorted(set(symbols))
+        if not wanted:
+            return []
+
+        rows = []
+        for offset in range(0, len(wanted), 500):
+            statement = (
+                select(JsonMarketRecordModel)
+                .where(
+                    JsonMarketRecordModel.dataset_key == dataset_key,
+                    JsonMarketRecordModel.symbol.in_(wanted[offset : offset + 500]),
+                )
+                .order_by(JsonMarketRecordModel.available_at, JsonMarketRecordModel.record_key)
+                .execution_options(yield_per=500)
+            )
+            rows.extend(self.session.scalars(statement))
+
+        return [
+            decoded
+            for row in rows
+            if (decoded := decode_record(row.payload_json)).get("symbol") in wanted
+        ]
+
     def record_series(self, dataset: str, symbol: str, as_of: datetime):
         Record = JsonMarketRecordModel
         statement = (

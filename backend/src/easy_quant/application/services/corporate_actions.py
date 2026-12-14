@@ -169,16 +169,28 @@ def runtime_snapshot(store, symbols=None, *, check=lambda: None) -> dict:
     records = []
     from easy_quant.domain.market_data.research_actions import TDX_PRICE_DATASET
 
-    for symbol in sorted(set(symbols)) if symbols is not None else [None]:
+    bulk_symbols = getattr(store, "list_records_for_symbols", None)
+    if symbols is not None and bulk_symbols is not None:
+        wanted = sorted(set(symbols))
+        for dataset in (DATASET, TDX_PRICE_DATASET, "tdx-equity-checks"):
+            check()
+            records.extend(
+                row
+                for row in bulk_symbols(dataset, wanted)
+                if dataset != DATASET or row.get("price_event_candidate") is not False
+            )
         check()
-        records.extend(
-            row
-            for row in store.list_records(DATASET, symbol)
-            if row.get("price_event_candidate") is not False
-        )
-        records.extend(store.list_records(TDX_PRICE_DATASET, symbol))
-        records.extend(store.list_records("tdx-equity-checks", symbol))
-        check()
+    else:
+        for symbol in sorted(set(symbols)) if symbols is not None else [None]:
+            check()
+            records.extend(
+                row
+                for row in store.list_records(DATASET, symbol)
+                if row.get("price_event_candidate") is not False
+            )
+            records.extend(store.list_records(TDX_PRICE_DATASET, symbol))
+            records.extend(store.list_records("tdx-equity-checks", symbol))
+            check()
     return {
         "price_policy": POLICY,
         "corporate_actions": records,

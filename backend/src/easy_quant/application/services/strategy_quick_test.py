@@ -130,13 +130,23 @@ def _execute_strategy_tick(
         ]
 
     phases = ("before_market", "on_market", "after_market")
-    corporate_snapshot = runtime_snapshot(container.market_data)
+    profile.enter("context")
+    corporate_started = perf_counter()
+    corporate_snapshot = runtime_snapshot(
+        container.market_data, {str(row["symbol"]) for row in bars}
+    )
+    logger.info(
+        "快测公司行为已读取 job_id=%s symbols=%d rows=%d seconds=%.3f",
+        job_id,
+        len({str(row["symbol"]) for row in bars}),
+        len(corporate_snapshot["corporate_actions"]),
+        perf_counter() - corporate_started,
+    )
     from easy_quant.application.services.corporate_actions import (
         require_signal_quality,
         validate_research_coverage,
     )
 
-    profile.enter("context")
     contexts: list[tuple[dict[str, object], str]] = []
     quality_exclusions = []
     for phase in phases:
