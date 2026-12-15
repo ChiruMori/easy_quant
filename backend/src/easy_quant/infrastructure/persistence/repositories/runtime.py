@@ -418,11 +418,22 @@ class InMemoryMarketDataStore:
             latest = self.latest_records(dataset_key, sorted({row["symbol"] for row in rows}))
             changed = []
             for row in rows:
-                if row["symbol"] in latest and same_status(latest[row["symbol"]], row):
+                is_reconstructed_history = (
+                    row.get("availability_basis") == "effective_date_reconstruction"
+                )
+                if (
+                    row["symbol"] in latest
+                    and same_status(latest[row["symbol"]], row)
+                    and not is_reconstructed_history
+                ):
                     overwritten += 1
                 else:
                     changed.append(row)
-                    latest[row["symbol"]] = row
+                    previous = latest.get(row["symbol"])
+                    if previous is None or datetime.fromisoformat(
+                        row["available_at"]
+                    ) >= datetime.fromisoformat(previous["available_at"]):
+                        latest[row["symbol"]] = row
             rows = changed
         for row in rows:
             key = str(row["record_key"])
@@ -445,8 +456,18 @@ class InMemoryMarketDataStore:
 
     def latest_records(self, dataset: str, symbols: list[str]):
         latest = {}
-        for row in self.list_records(dataset):
-            if row["symbol"] in symbols:
+        rows = [
+            row
+            for (record_dataset, _), row in self.market_records.items()
+            if record_dataset == dataset
+        ]
+        for row in rows:
+            previous = latest.get(row["symbol"])
+            if row["symbol"] in symbols and (
+                previous is None
+                or datetime.fromisoformat(row["available_at"])
+                >= datetime.fromisoformat(previous["available_at"])
+            ):
                 latest[row["symbol"]] = row
         return latest
 
@@ -1123,11 +1144,17 @@ class SqlAlchemyMarketDataStore:
             changed = []
             for row in rows:
                 prior = latest.get(row["symbol"])
-                if prior and same_status(prior, row):
+                is_reconstructed_history = (
+                    row.get("availability_basis") == "effective_date_reconstruction"
+                )
+                if prior and same_status(prior, row) and not is_reconstructed_history:
                     overwritten += 1
                 else:
                     changed.append(row)
-                    latest[row["symbol"]] = row
+                    if prior is None or datetime.fromisoformat(
+                        row["available_at"]
+                    ) >= datetime.fromisoformat(prior["available_at"]):
+                        latest[row["symbol"]] = row
             rows = changed
         for offset in range(0, len(rows), 500):
             batch = rows[offset : offset + 500]

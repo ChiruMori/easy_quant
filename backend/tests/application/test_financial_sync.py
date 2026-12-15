@@ -123,6 +123,57 @@ def test_early_report_date_is_retained_but_not_visible_before_observation():
     assert saved["published_at"].startswith("2025-11-01")
 
 
+def test_dividend_implementation_notice_is_pit_time_without_revision_timestamp():
+    store = InMemoryMarketDataStore({}, {}, set())
+
+    def dividend(cash="1.25"):
+        return normalize_financial(
+            "dividend-plans",
+            "000001",
+            {
+                "SECURITY_CODE": "000001",
+                "REPORT_DATE": "2024-12-31",
+                "PLAN_NOTICE_DATE": "2025-04-03",
+                "PUBLISH_DATE": "2025-04-03",
+                "NOTICE_DATE": "2025-06-20",
+                "EQUITY_RECORD_DATE": "2025-06-25",
+                "EX_DIVIDEND_DATE": "2025-06-26",
+                "PRETAX_BONUS_RMB": cash,
+            },
+        )
+
+    service = MarketDataSyncService({"dividend-plans": Feed([dividend()])}, store)
+    service.sync("dividend-plans", symbols=["000001"], end_day=date(2026, 9, 30))
+    first = store.list_records("dividend-plans")[0]
+    assert first["published_at"] == "2025-06-20T23:59:59+08:00"
+    assert first["available_at"] == first["published_at"]
+    assert first["availability_basis"] == "implementation_announcement"
+
+    planned = normalize_financial(
+        "dividend-plans",
+        "000001",
+        {
+            "SECURITY_CODE": "000001",
+            "REPORT_DATE": "2025-12-31",
+            "PLAN_NOTICE_DATE": "2026-03-20",
+            "PRETAX_BONUS_RMB": "1.50",
+        },
+    )
+    planned_service = MarketDataSyncService({"dividend-plans": Feed([planned])}, store)
+    planned_service.sync("dividend-plans", symbols=["000001"], end_day=date(2026, 9, 30))
+    plan_row = next(
+        row for row in store.list_records("dividend-plans") if row["report_period"] == "2025-12-31"
+    )
+    assert plan_row["availability_basis"] == "plan_announcement"
+    assert plan_row["available_at"] == "2026-03-20T23:59:59+08:00"
+
+    service = MarketDataSyncService({"dividend-plans": Feed([dividend("1.50")])}, store)
+    service.sync("dividend-plans", symbols=["000001"], end_day=date(2026, 9, 30))
+    revised = store.list_records("dividend-plans")[-1]
+    assert revised["availability_basis"] == "observed_revision"
+    assert revised["available_at"] == Feed.now.isoformat()
+
+
 def test_latest_revision_compares_instants_across_source_and_observed_timezones():
     from easy_quant.platform_library.financials import visible_versions
 

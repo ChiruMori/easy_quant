@@ -24,6 +24,12 @@ def setup_collection():
             return {}
 
     container.data_sync = cast(Any, Sync())
+
+    class StatusHistory:
+        def page(self, *_args):
+            return [], []
+
+    container.security_status_source = cast(Any, StatusHistory())
     container.market_data.upsert_instruments([{"symbol": f"{index:06d}"} for index in range(41)])
     registry = JobHandlerRegistry()
     register_market_data_handlers(registry, container)
@@ -51,10 +57,11 @@ def test_old_completed_financial_reports_skip_before_ninety_day_refresh():
     checkpoint = {
         "completed_at": (container.authentication.clock.now() - timedelta(days=89)).isoformat()
     }
-    container.collection_checkpoints["balance-sheets:2024-12-31"] = checkpoint.copy()
+    checkpoint_key = "balance-sheets:2024-12-31:pit-v5"
+    container.collection_checkpoints[checkpoint_key] = checkpoint.copy()
     handler(job)
     assert job.payload["collection"]["unit"] == index + 1
-    assert container.collection_checkpoints["balance-sheets:2024-12-31"] == checkpoint
+    assert container.collection_checkpoints[checkpoint_key] == checkpoint
     assert len(calls) == 1
 
 
@@ -126,7 +133,7 @@ def test_bulk_pages_resume_without_repeating_previous_page_and_checkpoint_histor
     assert [row[2] for row in seen] == [1, 2]
     assert len(seen[0][3]) == 41
     assert job.payload["collection"]["unit"] == 3
-    assert "balance-sheets:2026-06-30" in container.collection_checkpoints
+    assert "balance-sheets:2026-06-30:pit-v5" in container.collection_checkpoints
     assert not container.jobs.list_all()
 
 
@@ -205,7 +212,7 @@ def test_repeated_provider_page_cannot_complete_the_dataset():
     handler(job)
     assert job.payload["collection"]["page"] == 2
     assert job.payload["collection"]["retries"] == 1
-    assert "balance-sheets:2026-06-30" not in container.collection_checkpoints
+    assert "balance-sheets:2026-06-30:pit-v5" not in container.collection_checkpoints
 
 
 def test_cross_day_collection_does_not_discard_current_snapshot_as_future_data():
@@ -259,11 +266,16 @@ def test_business_upgrade_resets_legacy_stock_cursor_then_resumes_pages_without_
     }
     handler(job)
     assert state["page"] == 2 and state["last_symbol"] == ""
-    assert f"business-compositions:{work[index]['period']}" not in container.collection_checkpoints
+    assert (
+        f"business-compositions:{work[index]['period']}:pit-v5"
+        not in container.collection_checkpoints
+    )
     handler(job)
     assert [item[2] for item in seen] == [1, 2]
     assert state["unit"] == index + 1
-    assert f"business-compositions:{work[index]['period']}" in container.collection_checkpoints
+    assert (
+        f"business-compositions:{work[index]['period']}:pit-v5" in container.collection_checkpoints
+    )
     assert len(calls) == 1  # 仅初始化时的交易日历，未调用逐股同步。
     assert not container.jobs.list_all()
 
@@ -282,7 +294,7 @@ def test_business_refresh_uses_period_checkpoints_and_thirty_day_recent_ttl(
     state["unit"] = units(date(2026, 9, 28)).index(
         {"dataset": "business-compositions", "period": period}
     )
-    container.collection_checkpoints[f"business-compositions:{period}"] = {
+    container.collection_checkpoints[f"business-compositions:{period}:pit-v5"] = {
         "completed_at": (container.authentication.clock.now() - timedelta(days=age)).isoformat()
     }
     seen = []
@@ -308,7 +320,7 @@ def test_financial_historical_checkpoint_refreshes_quarterly(age, should_fetch):
     period = "2024-12-31"
     dataset = "financial-indicators"
     state["unit"] = units(date(2026, 9, 28)).index({"dataset": dataset, "period": period})
-    container.collection_checkpoints[f"{dataset}:{period}"] = {
+    container.collection_checkpoints[f"{dataset}:{period}:pit-v5"] = {
         "completed_at": (container.authentication.clock.now() - timedelta(days=age)).isoformat()
     }
     seen = []
@@ -340,5 +352,8 @@ def test_failed_business_page_does_not_checkpoint_and_continues_other_report_per
     for _ in range(3):
         handler(job)
     assert state["unit"] == index + 1
-    assert f"business-compositions:{work[index]['period']}" not in container.collection_checkpoints
+    assert (
+        f"business-compositions:{work[index]['period']}:pit-v5"
+        not in container.collection_checkpoints
+    )
     assert state["failed"][0]["period"] == work[index]["period"]

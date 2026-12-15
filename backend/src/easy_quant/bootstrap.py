@@ -261,6 +261,7 @@ class Container:
     collection_checkpoints: Any = field(default_factory=dict)
     tdx_daily: Any = None
     equity_source: Any = None
+    security_status_source: Any = None
     jobs: Any = None
     secret_box: SecretBox | None = None
     notification_channels: dict[str, Any] = field(default_factory=dict)
@@ -356,6 +357,15 @@ def build_container(settings: Settings | None = None) -> Container:
     from easy_quant.infrastructure.persistence.repositories.tdx_daily import SqlDailyStore
 
     container.equity_source = CninfoEquitySource()
+    import baostock
+
+    from easy_quant.infrastructure.data_sources.baostock_security_status import (
+        BaoStockSecurityStatusSource,
+    )
+
+    container.security_status_source = BaoStockSecurityStatusSource(
+        baostock, sleeper=SystemSleeper().sleep
+    )
     catalog_checked_at = None
     daily_store = SqlDailyStore(create_session_factory(engine), SystemClock().now)
 

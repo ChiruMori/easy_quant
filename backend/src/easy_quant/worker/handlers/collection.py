@@ -18,6 +18,7 @@ from easy_quant.domain.market_data.indices import is_index
 from easy_quant.infrastructure.persistence.recovery import storage_failure
 
 logger = logging.getLogger(__name__)
+FINANCIAL_PIT_CHECKPOINT_VERSION = 5
 
 
 def units(day):
@@ -54,6 +55,8 @@ def units(day):
     )
     # 保持已有范围的索引不变，兼容升级前正在续传的任务。
     result.extend({"dataset": "business-compositions", "period": period} for period in periods)
+    # Append-only range preserves existing saved unit cursors.
+    result.append({"dataset": "security-status-history", "period": ""})
     return result
 
 
@@ -98,6 +101,22 @@ def collect(container, job, enabled_sources):
         return result
     unit = work[state["unit"]]
     dataset, period = unit["dataset"], unit["period"]
+    checkpoints = container.collection_checkpoints
+    if dataset == "security-status-history" and not state.get("security_status_start_day"):
+        requested_start = job.payload.get("security_status_start_day")
+        previous_status_checkpoint = checkpoints.get("security-status-history:v1")
+        if requested_start:
+            status_start = date.fromisoformat(str(requested_start))
+        elif previous_status_checkpoint:
+            status_start = max(
+                date(1990, 1, 1),
+                date.fromisoformat(previous_status_checkpoint["completed_through"])
+                - timedelta(days=7),
+            )
+        else:
+            status_start = date(2025, 1, 1)
+        state["security_status_start_day"] = status_start.isoformat()
+        state["page"] = 1
     if dataset == "business-compositions" and not state.get("business_bulk_version"):
         # 旧任务的逐股游标不代表任何批量页；仅在首次切换时重置该范围。
         state.update(business_bulk_version=1, page=1, last_symbol="", retries=0)
@@ -111,8 +130,11 @@ def collect(container, job, enabled_sources):
         ):
             state.pop(key, None)
     state.update(dataset_key=dataset, report_period=period)
-    checkpoint_key = f"{dataset}:{period}"
-    checkpoints = container.collection_checkpoints
+    checkpoint_key = (
+        f"{dataset}:{period}:pit-v{FINANCIAL_PIT_CHECKPOINT_VERSION}"
+        if dataset in FINANCIAL_DATASETS
+        else f"{dataset}:{period}"
+    )
     previous = checkpoints.get(checkpoint_key)
     # 近期报告每日复查；历史报告定期复查以发现迟到的修订，首次仍按全量分页拉取。
     recent = period and (day - date.fromisoformat(period)).days <= 190
@@ -130,12 +152,20 @@ def collect(container, job, enabled_sources):
         if dataset == "daily-bars"
         else now - datetime.fromisoformat(previous["completed_at"]) < ttl
     )
+    if dataset == "security-status-history" and job.payload.get("security_status_start_day"):
+        fresh = False
     done = False
     symbol = ""
     sources = None
     try:
         # 保留旧unit索引，但不再发请求或扫描股票缺口。
-        sources = set() if dataset == "daily-bars" else enabled_sources(dataset)
+        sources = (
+            {"baostock"}
+            if dataset == "security-status-history"
+            else set()
+            if dataset == "daily-bars"
+            else enabled_sources(dataset)
+        )
         if sources == set() or (fresh and state["page"] == 1 and not state["last_symbol"]):
             done = True
         elif dataset in FINANCIAL_DATASETS:
@@ -190,6 +220,41 @@ def collect(container, job, enabled_sources):
                 state["page_last_code"] = response.last_code
             state["expected"], state["pages"] = count, pages
             state["page"] += 1
+            done = state["page"] > pages
+        elif dataset == "security-status-history":
+            instruments = {
+                str(item["symbol"]): item for item in container.market_data.list_instruments()
+            }
+            symbols = [
+                symbol
+                for symbol in sorted(instruments)
+                if not is_index(symbol) and not symbol.startswith(("4", "8", "92"))
+            ]
+            batch_size = 10
+            start_index = (state["page"] - 1) * batch_size
+            batch = symbols[start_index : start_index + batch_size]
+            if not batch:
+                raise ValueError("证券清单为空，无法重建历史 ST 状态")
+            rows, failures = container.security_status_source.page(
+                batch,
+                instruments,
+                date.fromisoformat(state["security_status_start_day"]),
+                day,
+            )
+            if rows:
+                container.market_data.upsert_records(
+                    "security-status", rows, count_overwritten=False
+                )
+                state["records"] += len(rows)
+            if failures:
+                state["failed_count"] = state.get("failed_count", 0) + len(failures)
+                state["failed"] = [*state["failed"], *failures][:20]
+                state["had_failure"] = True
+            state["page"] += 1
+            state["last_symbol"] = batch[-1]
+            pages = (len(symbols) + batch_size - 1) // batch_size
+            state["pages"] = pages
+            state["expected"] = len(symbols)
             done = state["page"] > pages
         else:
             result = container.data_sync.sync(
@@ -285,6 +350,11 @@ def collect(container, job, enabled_sources):
             checkpoints[checkpoint_key] = {
                 "completed_at": now.isoformat(),
                 "bar_day": state["bar_day"],
+                **(
+                    {"completed_through": day.isoformat()}
+                    if dataset == "security-status-history"
+                    else {}
+                ),
             }
         state.update(unit=state["unit"] + 1, page=1, last_symbol="", retries=0)
         state.pop("matched", None)

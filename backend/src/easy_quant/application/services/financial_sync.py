@@ -101,10 +101,17 @@ def save_financial_rows(store, dataset, rows, source, fetched):
                 continue
             publication = raw.get("published_at")
             revision = raw.get("source_updated_at")
-            # 无可核实版本时间的数据只在采集后可见，不能按报告期倒填。
+            # 东方财富分红实施公告的 NOTICE_DATE 直接披露实际登记日、除权日和派现金额。
+            # 该版本即使没有单独 UPDATE_DATE，也能按实施公告时点进入 PIT。
+            dividend_implementation = bool(raw.get("ex_dividend_date") and raw.get("record_date"))
+            dividend_publication = (
+                dataset == "dividend-plans" and publication and not raw.get("time_warning")
+            )
             available = (
                 max(datetime.fromisoformat(value) for value in (publication, revision) if value)
                 if publication and revision and not raw.get("time_warning")
+                else datetime.fromisoformat(publication)
+                if dividend_publication
                 else fetched
             )
             logical = (
@@ -130,10 +137,21 @@ def save_financial_rows(store, dataset, rows, source, fetched):
             basis = (
                 "source_revision"
                 if publication and revision and not raw.get("time_warning")
+                else "implementation_announcement"
+                if dividend_publication and dividend_implementation
+                else "plan_announcement"
+                if dividend_publication
                 else "observed"
             )
-            if previous and available <= max(
-                datetime.fromisoformat(str(row["available_at"])) for row in previous
+            previous_identity = [row for row in previous if _same_financial_values(row, raw)]
+            latest_previous = max(
+                (datetime.fromisoformat(str(row["available_at"])) for row in previous),
+                default=None,
+            )
+            if (
+                latest_previous is not None
+                and available <= latest_previous
+                and not previous_identity
             ):
                 available = max(available, fetched)
                 basis = "observed_revision"
@@ -160,3 +178,31 @@ def save_financial_rows(store, dataset, rows, source, fetched):
             "corporate-actions", dividend_candidates(candidate_parents), count_overwritten=False
         )
     return saved, unchanged
+
+
+def _same_financial_values(previous, incoming):
+    """允许给既有同值快照补上刚识别出的来源时间，不回填发生过内容变化的版本。"""
+    metadata = {
+        "published_at",
+        "source_updated_at",
+        "fetched_at",
+        "available_at",
+        "availability_basis",
+        "publication_time_known",
+        "plan_announced_at",
+        "implementation_announced_at",
+        "time_warning",
+    }
+    left = {key: value for key, value in previous.items() if key not in metadata | {"raw_fields"}}
+    right = {key: value for key, value in incoming.items() if key not in metadata | {"raw_fields"}}
+    left_fields = dict(previous.get("raw_fields") or {})
+    right_fields = dict(incoming.get("raw_fields") or {})
+    source_time_fields = {
+        key
+        for key in set(left_fields) | set(right_fields)
+        if any(token in key.upper() for token in ("DATE", "TIME", "UPDATE", "NOTICE", "PUBLISH"))
+    }
+    for fields in (left_fields, right_fields):
+        for key in source_time_fields:
+            fields.pop(key, None)
+    return left == right and left_fields == right_fields

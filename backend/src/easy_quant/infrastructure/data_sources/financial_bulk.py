@@ -48,6 +48,74 @@ class BulkPage:
 class EastMoneyBulkFinancialSource:
     def __init__(self, client):
         self.client = client
+        self._disclosure_period = None
+        self._disclosure_times_by_symbol = {}
+
+    def _disclosure_times(self, period):
+        if period == self._disclosure_period:
+            return self._disclosure_times_by_symbol
+        indexed = {}
+        expected_count = None
+        expected_pages = None
+        previous_code = ""
+        page = 1
+        while page <= (expected_pages or 1):
+            condition = (
+                f'(SECURITY_TYPE_CODE in ("058001001","058001008"))(REPORTDATE=\'{period}\')'
+            )
+            response = self.client.get(
+                "https://datacenter.eastmoney.com/securities/api/data/v1/get",
+                params={
+                    "reportName": "RPT_LICO_FN_CPD",
+                    "columns": "SECURITY_CODE,REPORTDATE,NOTICE_DATE,UPDATE_DATE,EITIME",
+                    "filter": condition,
+                    "pageSize": 500,
+                    "pageNumber": page,
+                    "sortColumns": "SECURITY_CODE",
+                    "sortTypes": "1",
+                    "source": "WEB",
+                    "client": "WEB",
+                },
+            )
+            response.raise_for_status()
+            payload = response.json(parse_float=Decimal)
+            result = payload.get("result")
+            if payload.get("success") is not True or not isinstance(result, dict):
+                raise ValueError("财务披露时间接口拒绝请求")
+            disclosures = result.get("data")
+            count = int(result.get("count", 0))
+            pages = int(result.get("pages", 0))
+            if expected_count is not None and (count != expected_count or pages != expected_pages):
+                raise ValueError("财务披露时间分页总量变化")
+            expected_count, expected_pages = count, pages
+            if count == 0 and disclosures is None:
+                disclosures = []
+            expected_rows = min(500, max(0, count - (page - 1) * 500))
+            if (
+                not isinstance(disclosures, list)
+                or pages != ceil(count / 500)
+                or len(disclosures) != expected_rows
+            ):
+                raise ValueError("财务披露时间分页不完整")
+            for disclosure in disclosures:
+                symbol = str(disclosure.get("SECURITY_CODE", "")).zfill(6)
+                report_period = str(disclosure.get("REPORTDATE", ""))[:10]
+                if (
+                    len(symbol) != 6
+                    or not symbol.isdigit()
+                    or report_period != period
+                    or symbol in indexed
+                    or symbol < previous_code
+                ):
+                    raise ValueError("财务披露时间记录标的、报告期无效、重复或顺序回退")
+                indexed[symbol] = disclosure
+                previous_code = symbol
+            page += 1
+        if len(indexed) != (expected_count or 0):
+            raise ValueError("财务披露时间全量分页数量不完整")
+        self._disclosure_period = period
+        self._disclosure_times_by_symbol = indexed
+        return indexed
 
     def page(self, dataset, period, page, symbols):
         condition = '(SECURITY_TYPE_CODE in ("058001001","058001008"))'
@@ -88,6 +156,16 @@ class EastMoneyBulkFinancialSource:
             or len(rows) != min(500, max(0, count - (page - 1) * 500))
         ):
             raise ValueError("批量财务分页数量不完整")
+        disclosures = (
+            self._disclosure_times(period)
+            if dataset
+            in {
+                "balance-sheets",
+                "income-statements",
+                "cash-flow-statements",
+            }
+            else {}
+        )
         normalized, identities, failures = [], set(), []
         for row in rows:
             symbol = str(row["SECURITY_CODE"]).zfill(6)
@@ -98,7 +176,28 @@ class EastMoneyBulkFinancialSource:
             if symbol not in symbols:
                 continue
             try:
+                if disclosures:
+                    disclosure = disclosures.get(symbol)
+                    if disclosure:
+                        row = {
+                            **row,
+                            "NOTICE_DATE": disclosure.get("NOTICE_DATE"),
+                            "UPDATE_DATE": disclosure.get("UPDATE_DATE"),
+                            "EITIME": disclosure.get("EITIME"),
+                        }
                 item = normalize_financial(dataset, symbol, row)
+                if (
+                    dataset
+                    in {
+                        "balance-sheets",
+                        "income-statements",
+                        "cash-flow-statements",
+                    }
+                    and symbol not in disclosures
+                ):
+                    item["time_warning"] = (
+                        f"{symbol} {dataset} {period}：无可靠披露/更新时间，按采集时间可见"
+                    )
                 if not business:
                     item["source_format"] = "bulk-v1"
                 normalized.append(item)

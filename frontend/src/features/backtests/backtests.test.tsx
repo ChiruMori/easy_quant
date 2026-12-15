@@ -73,7 +73,7 @@ describe("回测详情", () => {
               error_details: {
                 missing_data: [
                   {
-                    dataset: "security-status",
+                    dataset_key: "security-status",
                     start_day: "2025-01-02",
                     end_day: "2025-12-31",
                     reason: "决策时点没有可获知记录",

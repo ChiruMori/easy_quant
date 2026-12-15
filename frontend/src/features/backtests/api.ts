@@ -39,6 +39,8 @@ export interface Backtest {
     action_url?: string
     missing_data?: Array<{
       dataset?: string
+      dataset_key?: string
+      data_key?: string
       symbol?: string
       start_day?: string
       end_day?: string

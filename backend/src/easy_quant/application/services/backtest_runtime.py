@@ -166,8 +166,9 @@ def _execute_backtest(
                 }
             )
     if pit_missing:
+        missing_names = "、".join(item["dataset"] for item in pit_missing)
         raise StateConflictError(
-            "回测策略依赖的数据在起始决策时点不可见，请先补齐 PIT 历史数据",
+            f"回测依赖的数据集 {missing_names} 在起始决策时点不可见，请先补齐 PIT 历史数据",
             {"missing_data": pit_missing, "action_url": "/admin/data/acquisitions"},
         )
     # 只读覆盖索引摘要，先报告缺失，避免跑完整策略后才阻止结果。

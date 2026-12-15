@@ -184,6 +184,7 @@ def test_point_in_time_dependency_missing_at_start_fails_before_history_read(
             "reason": "决策时点没有可获知记录",
         },
     ]
+    assert "security-status" in str(error.value)
 
 
 @pytest.mark.parametrize("inside_interval", [False, True])

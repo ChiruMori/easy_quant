@@ -30,6 +30,18 @@ def test_bulk_contract_projects_known_stocks_and_avoids_per_stock_requests(datas
 
     def handle(request):
         requests.append(request)
+        if request.url.params.get("reportName") == "RPT_LICO_FN_CPD":
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "result": {
+                        "count": 1,
+                        "pages": 1,
+                        "data": [FIXTURE["disclosure"]],
+                    },
+                },
+            )
         return httpx.Response(
             200,
             json={"success": True, "result": {"count": 1, "pages": 1, "data": [FIXTURE[fixture]]}},
@@ -39,14 +51,77 @@ def test_bulk_contract_projects_known_stocks_and_avoids_per_stock_requests(datas
         rows, pages, count = EastMoneyBulkFinancialSource(client).page(
             dataset, "2025-12-31", 1, {"000001"}
         )
-    assert count == pages == len(rows) == len(requests) == 1
+    assert count == pages == len(rows) == 1
     assert rows[0]["source_format"] == "bulk-v1"
     assert requests[0].url.params["pageSize"] == "500"
     assert "SECUCODE=" not in requests[0].url.params["filter"]
+    if dataset in {"balance-sheets", "income-statements", "cash-flow-statements"}:
+        assert len(requests) == 2
+        assert requests[1].url.params["reportName"] == "RPT_LICO_FN_CPD"
+        assert requests[1].url.params["filter"] == (
+            '(SECURITY_TYPE_CODE in ("058001001","058001008"))(REPORTDATE=\'2025-12-31\')'
+        )
+        assert rows[0]["published_at"] == "2026-03-19T19:30:00+08:00"
+        assert rows[0]["source_updated_at"] == "2026-03-21T23:59:59+08:00"
+    else:
+        assert len(requests) == 1
     if dataset in {"dividend-plans", "shareholder-counts"}:
         assert "SECURITY_TYPE_CODE" not in requests[0].url.params["filter"]
     if dataset == "company-profiles":
         assert "ORG_TEL" not in json.dumps(rows) and "ORG_EMAIL" not in json.dumps(rows)
+
+
+def test_statement_disclosure_lookup_paginates_full_market_times():
+    disclosure_codes = [f"{index:06d}" for index in range(1, 502)]
+    stock_codes = disclosure_codes[:2]
+    requests = []
+
+    def handle(request):
+        requests.append(request)
+        if request.url.params["reportName"] == "RPT_LICO_FN_CPD":
+            page = int(request.url.params["pageNumber"])
+            data = [
+                {
+                    "SECURITY_CODE": code,
+                    "REPORTDATE": "2025-12-31 00:00:00",
+                    "NOTICE_DATE": "2026-03-20 00:00:00",
+                    "UPDATE_DATE": "2026-03-21 00:00:00",
+                    "EITIME": "2026-03-19 19:30:00",
+                }
+                for code in disclosure_codes[(page - 1) * 500 : page * 500]
+            ]
+        else:
+            data = [
+                {
+                    **FIXTURE["statement"],
+                    "SECURITY_CODE": code,
+                    "REPORT_DATE": "2025-12-31 00:00:00",
+                }
+                for code in stock_codes
+            ]
+        count = 501 if request.url.params["reportName"] == "RPT_LICO_FN_CPD" else 2
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "result": {
+                    "count": count,
+                    "pages": 2 if count == 501 else 1,
+                    "data": data,
+                },
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handle)) as client:
+        result = EastMoneyBulkFinancialSource(client).page(
+            "balance-sheets", "2025-12-31", 1, set(stock_codes)
+        )
+
+    assert len(result.rows) == 2
+    assert len(requests) == 3
+    assert requests[1].url.params["filter"].endswith("(REPORTDATE='2025-12-31')")
+    assert result.rows[0]["published_at"] == "2026-03-19T19:30:00+08:00"
+    assert result.rows[1]["source_updated_at"] == "2026-03-21T23:59:59+08:00"
 
 
 @pytest.mark.parametrize(

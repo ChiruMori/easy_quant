@@ -139,9 +139,19 @@ export function BacktestDetailPage({ run }: { run: Backtest }) {
                       <TableRow key={index}>
                         <TableCell>
                           <div className="flex flex-col gap-1">
-                            {item.dataset && <span>{localizedLabel(item.dataset)}</span>}
+                            {(item.dataset || item.dataset_key || item.data_key) && (
+                              <span>
+                                {localizedLabel(
+                                  item.dataset || item.dataset_key || item.data_key || "",
+                                )}
+                              </span>
+                            )}
                             {item.symbol && <InstrumentLink symbol={item.symbol} />}
-                            {!item.dataset && !item.symbol && "未知数据集"}
+                            {!item.dataset &&
+                              !item.dataset_key &&
+                              !item.data_key &&
+                              !item.symbol &&
+                              "未知数据集"}
                           </div>
                         </TableCell>
                         <TableCell>
