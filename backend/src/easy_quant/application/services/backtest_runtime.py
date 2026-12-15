@@ -142,6 +142,31 @@ def _execute_backtest(
     if not expected_days:
         raise StateConflictError("所选区间不包含交易日")
     expected_start, expected_end = expected_days[0], expected_days[-1]
+    pit_cutoff = datetime.combine(
+        expected_start, time(23, 59, 59), ZoneInfo("Asia/Shanghai")
+    ).astimezone(UTC)
+    pit_missing = []
+    for dataset in sorted(dependencies - {"daily-bars"}):
+        visible_at_start = getattr(container.market_data, "has_records_as_of", None)
+        has_visible_records = (
+            visible_at_start(dataset, pit_cutoff)
+            if visible_at_start is not None
+            else bool(container.market_data.list_records(dataset, as_of=pit_cutoff))
+        )
+        if not has_visible_records:
+            pit_missing.append(
+                {
+                    "dataset": dataset,
+                    "start_day": expected_start.isoformat(),
+                    "end_day": expected_end.isoformat(),
+                    "reason": "决策时点没有可获知记录",
+                }
+            )
+    if pit_missing:
+        raise StateConflictError(
+            "回测策略依赖的数据在起始决策时点不可见，请先补齐 PIT 历史数据",
+            {"missing_data": pit_missing, "action_url": "/admin/data/acquisitions"},
+        )
     # 只读覆盖索引摘要，先报告缺失，避免跑完整策略后才阻止结果。
     coverage = container.market_data.bar_bounds()
     instruments = {str(item["symbol"]): item for item in container.market_data.list_instruments()}
@@ -274,7 +299,17 @@ def _execute_backtest(
         day for day in container.market_data.list_trading_days() if day < start_day
     )[-history_window:]
     history_start = warmup_days[0] if warmup_days else start_day
-    corporate_snapshot = runtime_snapshot(container.market_data)
+    corporate_symbols = {
+        symbol
+        for symbol, bounds in coverage.items()
+        if symbol not in excluded
+        and not is_index(symbol)
+        and bounds["first_day"] <= end_day
+        and bounds["last_day"] >= history_start
+    }
+    corporate_snapshot = runtime_snapshot(
+        container.market_data, corporate_symbols, include_candidates=False
+    )
     corporate_book = CorporateActionBook(corporate_snapshot["corporate_actions"])
     quality_exclusions = {}
     for symbol, bounds in coverage.items():
@@ -574,6 +609,12 @@ def _execute_backtest(
             runtime_rows=row_count,
         )
         logger.info("回测输入规模 run_id=%s workload=%s", run_id, profile.workload)
+        traded_symbols = {item.symbol for item in trades}
+        persisted_corporate_actions = [
+            row
+            for row in corporate_snapshot["corporate_actions"]
+            if row.get("symbol") in traded_symbols
+        ]
         completed = {
             **run,
             "snapshot_id": snapshot_id,
@@ -612,7 +653,10 @@ def _execute_backtest(
                 for item in trades
             ],
             "corporate_action_ledger": backtest_session.corporate_ledger.audit,
-            "corporate_action_snapshot": corporate_snapshot["corporate_actions"],
+            "corporate_action_snapshot": persisted_corporate_actions,
+            "corporate_action_snapshot_scope": "symbols_with_simulated_trades",
+            "corporate_action_snapshot_symbol_count": len(corporate_symbols),
+            "corporate_action_snapshot_record_count": len(corporate_snapshot["corporate_actions"]),
             "data_quality_exclusions": list(quality_exclusions.values()),
             "symbol_performance": performance_rows(
                 [

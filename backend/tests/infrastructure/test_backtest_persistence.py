@@ -27,6 +27,12 @@ class ForeignKeySession:
         self.pending: list[Any] = []
         self.commits = 0
 
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return None
+
     def add(self, row: Any) -> None:
         self.pending.append(row)
 
@@ -92,6 +98,56 @@ def test_worker_result_save_keeps_separate_renamed_metadata():
     result = store.get(run["id"])
     assert result is not None and result["name"] == "用户新名称"
     assert json.loads(row.payload_json)["name"] == "worker旧名称"
+
+
+def test_save_uses_a_fresh_status_session_for_long_worker_results():
+    read_session = ForeignKeySession()
+    status_sessions = []
+
+    def factory():
+        session = ForeignKeySession()
+        status_sessions.append(session)
+        return session
+
+    store = SqlAlchemyBacktestStore(cast(Session, read_session), cast(Any, factory))
+    run = backtest_run()
+    store.save(run, b"[]")
+
+    assert read_session.commits == 0
+    assert status_sessions[0].commits == 1
+    assert status_sessions[0].get(BacktestRunModel, run["id"]) is not None
+
+
+def test_save_retries_after_a_disconnect_on_the_fresh_session():
+    class RecoveringStore(SqlAlchemyBacktestStore):
+        attempts = 0
+
+        def _save_on_session(self, session, run, snapshot_payload, *, commit=True):
+            self.attempts += 1
+            if self.attempts == 1:
+                import pymysql
+                from sqlalchemy.exc import OperationalError
+
+                raise OperationalError(
+                    "fixture",
+                    {},
+                    pymysql.OperationalError(2006, "gone"),
+                )
+            return super()._save_on_session(session, run, snapshot_payload, commit=commit)
+
+    sessions = []
+
+    def factory():
+        session = ForeignKeySession()
+        sessions.append(session)
+        return session
+
+    store = RecoveringStore(cast(Session, ForeignKeySession()), cast(Any, factory))
+    run = backtest_run()
+    store.save(run, b"[]")
+
+    assert store.attempts == 2
+    assert len(sessions) == 2
 
 
 @pytest.mark.parametrize("completed", [False, True])

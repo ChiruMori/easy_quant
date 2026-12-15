@@ -437,6 +437,12 @@ class InMemoryMarketDataStore:
     def has_records(self, dataset: str):
         return any(key[0] == dataset for key in self.market_records)
 
+    def has_records_as_of(self, dataset: str, as_of: datetime) -> bool:
+        return any(
+            key[0] == dataset and datetime.fromisoformat(str(row["available_at"])) <= as_of
+            for key, row in self.market_records.items()
+        )
+
     def latest_records(self, dataset: str, symbols: list[str]):
         latest = {}
         for row in self.list_records(dataset):
@@ -1175,6 +1181,19 @@ class SqlAlchemyMarketDataStore:
             is not None
         )
 
+    def has_records_as_of(self, dataset: str, as_of: datetime) -> bool:
+        return (
+            self.session.scalar(
+                select(JsonMarketRecordModel.record_key)
+                .where(
+                    JsonMarketRecordModel.dataset_key == dataset,
+                    JsonMarketRecordModel.available_at <= as_of,
+                )
+                .limit(1)
+            )
+            is not None
+        )
+
     def latest_records(self, dataset: str, symbols: list[str]):
         Record = JsonMarketRecordModel
         result = {}
@@ -1452,6 +1471,43 @@ class SqlAlchemyBacktestStore:
         )
 
     def save(
+        self, run: dict[str, Any], snapshot_payload: bytes | SnapshotSpool, *, commit: bool = True
+    ) -> None:
+        if self.status_sessions is not None:
+            last_error = None
+            for _attempt in range(2):
+                try:
+                    with self.status_sessions() as session:
+                        self._save_on_session(session, run, snapshot_payload, commit=commit)
+                    return
+                except Exception as error:
+                    last_error = error
+                    original = getattr(error, "orig", None)
+                    code = getattr(original, "args", (None,))[0]
+                    if _attempt == 0 and code in {2006, 2013, 2055}:
+                        continue
+                    raise
+            if last_error is not None:
+                raise last_error
+            return
+        self._save_on_session(self.session, run, snapshot_payload, commit=commit)
+
+    def _save_on_session(
+        self,
+        session: Session,
+        run: dict[str, Any],
+        snapshot_payload: bytes | SnapshotSpool,
+        *,
+        commit: bool = True,
+    ) -> None:
+        original_session = self.session
+        self.session = session
+        try:
+            self._save_rows(run, snapshot_payload, commit=commit)
+        finally:
+            self.session = original_session
+
+    def _save_rows(
         self, run: dict[str, Any], snapshot_payload: bytes | SnapshotSpool, *, commit: bool = True
     ) -> None:
         snapshot_id = str(run["snapshot_id"])
