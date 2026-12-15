@@ -97,7 +97,8 @@ def _mock_quick_test_inputs(
             )
 
     records: dict[str, list[dict[str, object]]] = {
-        dataset: [] for dataset in dependencies - {"daily-bars"}
+        dataset: []
+        for dataset in (dependencies - {"daily-bars", "corporate-actions", "tdx-price-adjustments"})
     }
     records["security-status"] = [
         {
@@ -339,7 +340,7 @@ def _execute_strategy_tick(
             if str(row["symbol"]) not in excluded
         ]
         generic_records = {}
-        for dataset in dependencies - {"daily-bars"}:
+        for dataset in dependencies - {"daily-bars", "corporate-actions", "tdx-price-adjustments"}:
             rows = container.market_data.list_records(
                 dataset,
                 as_of=datetime.combine(trading_day, time.max, tzinfo=ZoneInfo("Asia/Shanghai")),

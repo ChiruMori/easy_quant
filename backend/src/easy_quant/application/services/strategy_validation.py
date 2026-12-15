@@ -141,6 +141,7 @@ def extract_factor_dependencies(source_code: str) -> set[str]:
             "securities": {"sw-industry-memberships", "security-status"},
             "financials": {"financial-indicators"},
             "valuation": {"market-values"},
+            "corporate_actions": {"corporate-actions", "tdx-price-adjustments"},
         }
         datasets.update(helpers.get(node.func.attr, set()))
         if node.func.attr == "history":

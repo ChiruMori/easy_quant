@@ -115,7 +115,9 @@ def _execute_backtest(
     excluded = delisted_symbols(container.market_data)
     generic_missing = [
         dataset
-        for dataset in sorted(dependencies - {"daily-bars"})
+        for dataset in sorted(
+            dependencies - {"daily-bars", "corporate-actions", "tdx-price-adjustments"}
+        )
         if not container.market_data.has_records(dataset)
     ]
     if generic_missing:
@@ -142,9 +144,9 @@ def _execute_backtest(
     if not expected_days:
         raise StateConflictError("所选区间不包含交易日")
     expected_start, expected_end = expected_days[0], expected_days[-1]
-    pit_cutoff = datetime.combine(
-        expected_start, time(23, 59, 59), ZoneInfo("Asia/Shanghai")
-    ).astimezone(UTC)
+    pit_cutoff = datetime.combine(expected_start, time(9), ZoneInfo("Asia/Shanghai")).astimezone(
+        UTC
+    )
     pit_missing = []
     for dataset in sorted(dependencies - {"daily-bars"}):
         visible_at_start = getattr(container.market_data, "has_records_as_of", None)
@@ -252,7 +254,7 @@ def _execute_backtest(
             )
             if str(row.get("symbol", "")) not in excluded
         ]
-        for dataset in dependencies - {"daily-bars"}
+        for dataset in dependencies - {"daily-bars", "corporate-actions", "tdx-price-adjustments"}
     }
 
     def visible_records(cutoff: datetime) -> dict[str, dict[str, list[dict[str, object]]]]:
