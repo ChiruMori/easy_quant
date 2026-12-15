@@ -178,19 +178,7 @@ def test_point_in_time_dependency_missing_at_start_fails_before_history_read(
 
     assert error.value.details["missing_data"] == [
         {
-            "dataset": "corporate-actions",
-            "start_day": "2025-01-06",
-            "end_day": days[-1].isoformat(),
-            "reason": "决策时点没有可获知记录",
-        },
-        {
             "dataset": "security-status",
-            "start_day": "2025-01-06",
-            "end_day": days[-1].isoformat(),
-            "reason": "决策时点没有可获知记录",
-        },
-        {
-            "dataset": "tdx-price-adjustments",
             "start_day": "2025-01-06",
             "end_day": days[-1].isoformat(),
             "reason": "决策时点没有可获知记录",

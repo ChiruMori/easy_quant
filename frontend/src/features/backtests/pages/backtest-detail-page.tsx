@@ -129,20 +129,34 @@ export function BacktestDetailPage({ run }: { run: Backtest }) {
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>标的</TableHead>
+                      <TableHead>数据集 / 标的</TableHead>
                       <TableHead>需要区间</TableHead>
-                      <TableHead>已同步区间</TableHead>
+                      <TableHead>同步状态</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {run.error_details.missing_data.map((item, index) => (
                       <TableRow key={index}>
-                        <TableCell>{item.symbol}</TableCell>
                         <TableCell>
-                          {item.start_day} 至 {item.end_day}
+                          <div className="flex flex-col gap-1">
+                            {item.dataset && <span>{localizedLabel(item.dataset)}</span>}
+                            {item.symbol && <InstrumentLink symbol={item.symbol} />}
+                            {!item.dataset && !item.symbol && "未知数据集"}
+                          </div>
                         </TableCell>
                         <TableCell>
-                          {item.available_start} 至 {item.available_end}
+                          {item.start_day && item.end_day
+                            ? `${item.start_day} 至 ${item.end_day}`
+                            : "区间未提供"}
+                        </TableCell>
+                        <TableCell>
+                          {item.available_start || item.available_end
+                            ? `${item.available_start ?? "未知"} 至 ${item.available_end ?? "未知"}`
+                            : item.missing_from
+                              ? `缺失自 ${item.missing_from}`
+                              : item.reason
+                                ? localizedLabel(item.reason)
+                                : "缺少覆盖信息"}
                         </TableCell>
                       </TableRow>
                     ))}

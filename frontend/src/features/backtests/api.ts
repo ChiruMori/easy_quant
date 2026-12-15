@@ -35,7 +35,19 @@ export interface Backtest {
   error?: string
   timing?: RunTiming
   execution?: { stage: string; trading_day?: string; hook?: string; elapsed_seconds?: number }
-  error_details?: { action_url?: string; missing_data?: Array<Record<string, string>> }
+  error_details?: {
+    action_url?: string
+    missing_data?: Array<{
+      dataset?: string
+      symbol?: string
+      start_day?: string
+      end_day?: string
+      available_start?: string
+      available_end?: string
+      missing_from?: string
+      reason?: string
+    }>
+  }
 }
 
 export const createBacktest = (payload: Record<string, unknown>) =>

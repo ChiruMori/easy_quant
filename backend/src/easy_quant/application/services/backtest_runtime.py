@@ -39,6 +39,8 @@ from easy_quant.infrastructure.strategy_runtime.runner import StreamingStrategyR
 
 logger = logging.getLogger(__name__)
 
+PIT_COVERAGE_DATASETS = {"daily-bars", "corporate-actions", "tdx-price-adjustments"}
+
 
 def execute_backtest(
     container: Any, run_id: str, *, profile: RunProfile | None = None
@@ -115,9 +117,7 @@ def _execute_backtest(
     excluded = delisted_symbols(container.market_data)
     generic_missing = [
         dataset
-        for dataset in sorted(
-            dependencies - {"daily-bars", "corporate-actions", "tdx-price-adjustments"}
-        )
+        for dataset in sorted(dependencies - PIT_COVERAGE_DATASETS)
         if not container.market_data.has_records(dataset)
     ]
     if generic_missing:
@@ -129,6 +129,7 @@ def _execute_backtest(
                         "dataset": dataset,
                         "start_day": start_day.isoformat(),
                         "end_day": end_day.isoformat(),
+                        "reason": "数据集尚未同步",
                     }
                     for dataset in generic_missing
                 ],
@@ -148,7 +149,7 @@ def _execute_backtest(
         UTC
     )
     pit_missing = []
-    for dataset in sorted(dependencies - {"daily-bars"}):
+    for dataset in sorted(dependencies - PIT_COVERAGE_DATASETS):
         visible_at_start = getattr(container.market_data, "has_records_as_of", None)
         has_visible_records = (
             visible_at_start(dataset, pit_cutoff)
@@ -183,6 +184,9 @@ def _execute_backtest(
                 if price.is_finite() and price > 0:
                     benchmark_prices[day.isoformat()] = price
         if any(day.isoformat() not in benchmark_prices for day in expected_days):
+            missing_days = [
+                day.isoformat() for day in expected_days if day.isoformat() not in benchmark_prices
+            ]
             raise StateConflictError(
                 "基准行情缺失或覆盖不足，请先同步指数日线",
                 {
@@ -192,10 +196,13 @@ def _execute_backtest(
                     "benchmark": benchmark,
                     "missing_data": [
                         {
+                            "dataset": "daily-bars",
                             "symbol": benchmark,
-                            "start_day": expected_start.isoformat(),
-                            "end_day": expected_end.isoformat(),
+                            "start_day": day,
+                            "end_day": day,
+                            "reason": "基准日线缺少该交易日",
                         }
+                        for day in missing_days
                     ],
                 },
             )
@@ -254,7 +261,7 @@ def _execute_backtest(
             )
             if str(row.get("symbol", "")) not in excluded
         ]
-        for dataset in dependencies - {"daily-bars", "corporate-actions", "tdx-price-adjustments"}
+        for dataset in dependencies - PIT_COVERAGE_DATASETS
     }
 
     def visible_records(cutoff: datetime) -> dict[str, dict[str, list[dict[str, object]]]]:

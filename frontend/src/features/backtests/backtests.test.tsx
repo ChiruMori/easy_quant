@@ -50,4 +50,44 @@ describe("回测详情", () => {
     expect(screen.getByText("平均耗时（秒）")).toBeInTheDocument()
     expect(screen.getByText("2026-10-09")).toBeInTheDocument()
   })
+
+  it("展示 PIT 缺失数据集与原因", () => {
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <MemoryRouter>
+          <BacktestDetailPage
+            run={{
+              id: "b2",
+              strategy_version_id: "v2",
+              status: "failed",
+              progress: 100,
+              snapshot_id: "s2",
+              application_version: "0.1",
+              metrics: {},
+              periods: [],
+              trades: [],
+              assumptions: {},
+              error: "回测策略依赖的数据在起始决策时点不可见",
+              error_details: {
+                missing_data: [
+                  {
+                    dataset: "security-status",
+                    start_day: "2025-01-02",
+                    end_day: "2025-12-31",
+                    reason: "决策时点没有可获知记录",
+                  },
+                ],
+              },
+            }}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    expect(screen.getByText("证券状态与风险")).toBeInTheDocument()
+    expect(screen.getByText("2025-01-02 至 2025-12-31")).toBeInTheDocument()
+    expect(screen.getByText("决策时点没有可获知记录")).toBeInTheDocument()
+  })
 })
