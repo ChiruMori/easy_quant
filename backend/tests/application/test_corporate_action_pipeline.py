@@ -184,7 +184,11 @@ def test_compound_event_volume_and_vwap_use_distinct_adjustments():
 def test_real_backtest_accounts_for_dividends_and_symbol_performance(fixed_now, published):
     container = make_test_container()
     row = event(available_at=published)
-    container.market_data.upsert_records(DATASET, [row, coverage(row)])
+    unrelated = event(symbol="000002", event_id="000002:2026-09-22", available_at=published)
+    unrelated_coverage = {**coverage(unrelated), "record_key": "fixture-coverage-000002"}
+    container.market_data.upsert_records(
+        DATASET, [row, coverage(row), unrelated, unrelated_coverage]
+    )
     container.market_data.upsert_bars([bar(), *[bar(f"2026-09-{d}", "9") for d in (22, 23, 24)]])
     source = """def before_market(c,p):
     if c.data['trading_day']=='2026-09-21':
@@ -219,6 +223,8 @@ def after_market(c,p):
     assert run["periods"][-1]["cash"] == "100.00"
     assert Decimal(run["symbol_performance"][0]["profit"]) == 0
     assert run["corporate_action_snapshot"] and run["assumptions"]["corporate_actions_sha256"]
+    assert {item["symbol"] for item in run["corporate_action_snapshot"]} == {"000001"}
+    assert run["corporate_action_snapshot_record_count"] >= len(run["corporate_action_snapshot"])
 
 
 def test_decision_snapshot_excludes_future_economic_versions_and_orders_late_bars():
