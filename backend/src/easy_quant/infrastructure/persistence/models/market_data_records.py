@@ -91,6 +91,7 @@ class TradingDayModel(Base):
 class JsonMarketRecordModel(Base):
     __tablename__ = "market_records"
     __table_args__ = (
+        Index("ix_market_records_dataset_at", "dataset_key", "available_at"),
         Index("ix_market_records_symbol_dataset_at", "symbol", "dataset_key", "available_at"),
     )
     dataset_key: Mapped[str] = mapped_column(String(80), primary_key=True)

@@ -37,7 +37,7 @@ def setup_collection():
     return container, calls, registry, job
 
 
-def test_old_completed_reports_do_not_refetch_when_thirty_days_expire():
+def test_old_completed_financial_reports_skip_before_ninety_day_refresh():
     container, calls, registry, job = setup_collection()
     handler = registry.get(job.job_type)
     handler(job)
@@ -49,7 +49,7 @@ def test_old_completed_reports_do_not_refetch_when_thirty_days_expire():
     )
     job.payload["collection"]["unit"] = index
     checkpoint = {
-        "completed_at": (container.authentication.clock.now() - timedelta(days=90)).isoformat()
+        "completed_at": (container.authentication.clock.now() - timedelta(days=89)).isoformat()
     }
     container.collection_checkpoints["balance-sheets:2024-12-31"] = checkpoint.copy()
     handler(job)
@@ -270,7 +270,7 @@ def test_business_upgrade_resets_legacy_stock_cursor_then_resumes_pages_without_
 
 @pytest.mark.parametrize(
     ("period", "age", "should_fetch"),
-    [("2024-12-31", 400, False), ("2026-06-30", 29, False), ("2026-06-30", 31, True)],
+    [("2024-12-31", 29, False), ("2026-06-30", 29, False), ("2026-06-30", 31, True)],
 )
 def test_business_refresh_uses_period_checkpoints_and_thirty_day_recent_ttl(
     period, age, should_fetch
@@ -283,6 +283,32 @@ def test_business_refresh_uses_period_checkpoints_and_thirty_day_recent_ttl(
         {"dataset": "business-compositions", "period": period}
     )
     container.collection_checkpoints[f"business-compositions:{period}"] = {
+        "completed_at": (container.authentication.clock.now() - timedelta(days=age)).isoformat()
+    }
+    seen = []
+
+    class Bulk:
+        def page(self, *args):
+            seen.append(args)
+            return [], 0, 0
+
+    container.financial_bulk = Bulk()
+    handler(job)
+    assert bool(seen) == should_fetch
+
+
+@pytest.mark.parametrize(
+    ("age", "should_fetch"), [(30, False), (89, False), (90, True), (400, True)]
+)
+def test_financial_historical_checkpoint_refreshes_quarterly(age, should_fetch):
+    container, _, registry, job = setup_collection()
+    handler = registry.get(job.job_type)
+    handler(job)
+    state = job.payload["collection"]
+    period = "2024-12-31"
+    dataset = "financial-indicators"
+    state["unit"] = units(date(2026, 9, 28)).index({"dataset": dataset, "period": period})
+    container.collection_checkpoints[f"{dataset}:{period}"] = {
         "completed_at": (container.authentication.clock.now() - timedelta(days=age)).isoformat()
     }
     seen = []

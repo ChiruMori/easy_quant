@@ -114,7 +114,7 @@ def collect(container, job, enabled_sources):
     checkpoint_key = f"{dataset}:{period}"
     checkpoints = container.collection_checkpoints
     previous = checkpoints.get(checkpoint_key)
-    # 近期报告每日复查；旧报告完成后保留检查点，概况7天、主营30天复查。
+    # 近期报告每日复查；历史报告定期复查以发现迟到的修订，首次仍按全量分页拉取。
     recent = period and (day - date.fromisoformat(period)).days <= 190
     ttl = timedelta(
         days=1
@@ -122,15 +122,13 @@ def collect(container, job, enabled_sources):
         else 7
         if dataset == "company-profiles"
         else 30
+        if dataset == "business-compositions"
+        else 90
     )
-    historical_complete = bool(period and not recent and previous)
     fresh = previous and (
-        historical_complete
-        or (
-            previous.get("bar_day") == state["bar_day"]
-            if dataset == "daily-bars"
-            else now - datetime.fromisoformat(previous["completed_at"]) < ttl
-        )
+        previous.get("bar_day") == state["bar_day"]
+        if dataset == "daily-bars"
+        else now - datetime.fromisoformat(previous["completed_at"]) < ttl
     )
     done = False
     symbol = ""

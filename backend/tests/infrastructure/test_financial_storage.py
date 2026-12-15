@@ -67,6 +67,22 @@ def test_financial_migration_only_expands_existing_record_table(monkeypatch):
     assert calls[-1][1][2] == ["symbol", "dataset_key", "available_at"]
 
 
+def test_market_record_pit_index_migration_uses_online_secondary_index(monkeypatch):
+    path = Path(__file__).parents[2] / "migrations/versions/0017_market_record_pit_index.py"
+    spec = importlib.util.spec_from_file_location("pit_index_migration", path)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    statements = []
+    monkeypatch.setattr(module, "op", SimpleNamespace(execute=statements.append))
+
+    module.upgrade()
+
+    assert "(dataset_key, available_at)" in statements[0]
+    assert "ALGORITHM=INPLACE, LOCK=NONE" in statements[0]
+    assert "FOREIGN KEY" not in statements[0]
+
+
 def test_bulk_financial_insert_is_batched_and_duplicate_versions_are_immutable():
     statements = []
 
