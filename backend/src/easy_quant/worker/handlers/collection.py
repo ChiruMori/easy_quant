@@ -19,7 +19,7 @@ from easy_quant.domain.market_data.indices import is_index
 from easy_quant.infrastructure.persistence.recovery import storage_failure
 
 logger = logging.getLogger(__name__)
-FINANCIAL_PIT_CHECKPOINT_VERSION = 6
+FINANCIAL_PIT_CHECKPOINT_VERSION = 7
 SECURITY_STATUS_CHECKPOINT_VERSION = 2
 HISTORICAL_DATA_START = date(1990, 1, 1)
 
@@ -124,7 +124,7 @@ def collect(container, job, enabled_sources):
         job.job_type == "market-data-history-backfill" or job.payload.get("full_history") is True
     )
     plan_version = state.get("full_history_plan_version")
-    if full_history and plan_version != 5:
+    if full_history and plan_version != 6:
         if plan_version is None:
             state.update(
                 unit=2,
@@ -187,9 +187,35 @@ def collect(container, job, enabled_sources):
                 page_last_code="",
                 had_failure=False,
             )
+        elif plan_version == 5:
+            current_work = units(day, full_history=True)
+            current = current_work[state["unit"]] if state["unit"] < len(current_work) else {}
+            if current.get("dataset") == "security-status-history":
+                instruments = {
+                    str(item["symbol"]): item for item in container.market_data.list_instruments()
+                }
+                symbols = [
+                    symbol
+                    for symbol in sorted(instruments)
+                    if not is_index(symbol) and not symbol.startswith(("4", "8", "92"))
+                ]
+                state["security_status_start_index"] = bisect_right(
+                    symbols, str(state.get("last_symbol") or "")
+                )
+                state["page"] = state["security_status_start_index"] // 10 + 1
+            elif current.get("dataset") == "financial-indicators" and state.get("page", 1) > 1:
+                state.update(
+                    page=1,
+                    expected=None,
+                    pages=None,
+                    matched=0,
+                    page_fingerprints=[],
+                    page_last_code="",
+                    had_failure=False,
+                )
         else:
             raise ValueError("全历史回补游标版本不受支持，保留任务数据等待迁移")
-        state["full_history_plan_version"] = 5
+        state["full_history_plan_version"] = 6
     work = units(day, full_history=full_history)
     if state["unit"] >= len(work):
         result = summary(state, work, "采集范围处理完成")

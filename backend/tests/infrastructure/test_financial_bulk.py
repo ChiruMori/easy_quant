@@ -53,7 +53,9 @@ def test_bulk_contract_projects_known_stocks_and_avoids_per_stock_requests(datas
         )
     assert count == pages == len(rows) == 1
     assert rows[0]["source_format"] == "bulk-v1"
-    assert requests[0].url.params["pageSize"] == "500"
+    assert requests[0].url.params["pageSize"] == (
+        "5000" if dataset == "financial-indicators" else "500"
+    )
     assert "SECUCODE=" not in requests[0].url.params["filter"]
     if dataset in {"balance-sheets", "income-statements", "cash-flow-statements"}:
         assert len(requests) == 2

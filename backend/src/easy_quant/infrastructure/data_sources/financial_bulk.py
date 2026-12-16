@@ -28,6 +28,9 @@ BUSINESS_COLUMNS = (
     "GROSS_RPOFIT_RATIO,RANK"
 )
 
+PAGE_SIZE = 500
+FINANCIAL_INDICATOR_PAGE_SIZE = 5000
+
 
 @dataclass
 class BulkPage:
@@ -126,6 +129,9 @@ class EastMoneyBulkFinancialSource:
         return indexed
 
     def page(self, dataset, period, page, symbols):
+        page_size = (
+            FINANCIAL_INDICATOR_PAGE_SIZE if dataset == "financial-indicators" else PAGE_SIZE
+        )
         condition = '(SECURITY_TYPE_CODE in ("058001001","058001008"))'
         business = dataset == "business-compositions"
         if dataset in {"dividend-plans", "shareholder-counts", "business-compositions"}:
@@ -139,7 +145,7 @@ class EastMoneyBulkFinancialSource:
                 "reportName": REPORTS[dataset],
                 "columns": BUSINESS_COLUMNS if business else "ALL",
                 "filter": condition,
-                "pageSize": 500,
+                "pageSize": page_size,
                 "pageNumber": page,
                 "sortColumns": "SECURITY_CODE,MAINOP_TYPE,ITEM_NAME"
                 if business
@@ -173,8 +179,8 @@ class EastMoneyBulkFinancialSource:
             rows = []
         if (
             not isinstance(rows, list)
-            or pages != ceil(count / 500)
-            or len(rows) != min(500, max(0, count - (page - 1) * 500))
+            or pages != ceil(count / page_size)
+            or len(rows) != min(page_size, max(0, count - (page - 1) * page_size))
         ):
             raise ValueError("批量财务分页数量不完整")
         disclosures = (

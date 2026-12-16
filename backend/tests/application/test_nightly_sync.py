@@ -115,7 +115,7 @@ def test_full_history_status_rebuild_starts_at_1990_and_keeps_incremental_checkp
     assert state["security_status_start_day"] == "1990-01-01"
     assert state["page"] == 2
     assert "security-status-history:v2" not in container.collection_checkpoints
-    assert state["full_history_plan_version"] == 5
+    assert state["full_history_plan_version"] == 6
 
 
 def test_full_history_plan_upgrade_preserves_existing_status_page_cursor():
@@ -129,7 +129,7 @@ def test_full_history_plan_upgrade_preserves_existing_status_page_cursor():
         page=3,
         last_symbol="000019",
         security_status_start_day="1990-01-01",
-        full_history_plan_version=4,
+        full_history_plan_version=5,
     )
     requested_symbols = []
 
@@ -146,7 +146,7 @@ def test_full_history_plan_upgrade_preserves_existing_status_page_cursor():
     assert state["page"] == 4
     assert state["security_status_start_index"] == 30
     assert state["last_symbol"] == "000029"
-    assert state["full_history_plan_version"] == 5
+    assert state["full_history_plan_version"] == 6
 
 
 def test_full_history_retries_failed_status_symbols_before_persisting_batch():
@@ -192,6 +192,43 @@ def test_full_history_retries_failed_status_symbols_before_persisting_batch():
     assert not state["failed"]
 
 
+def test_indicator_page_size_upgrade_restarts_only_the_in_progress_report_period():
+    container, _, registry, job = setup_collection()
+    job.job_type = "market-data-history-backfill"
+    handler = registry.get(job.job_type)
+    handler(job)
+    state = job.payload["collection"]
+    work = units(date(2026, 9, 28), full_history=True)
+    indicator_index = work.index({"dataset": "financial-indicators", "period": "2026-03-31"})
+    state.update(
+        unit=indicator_index,
+        page=10,
+        expected=5946,
+        pages=12,
+        matched=4494,
+        page_fingerprints=["old-page-fingerprint"],
+        page_last_code="603938",
+        full_history_plan_version=5,
+    )
+    calls = []
+
+    class Bulk:
+        def page(self, dataset, period, page, _symbols):
+            calls.append((dataset, period, page))
+            return [], 2, 6000
+
+    container.financial_bulk = cast(Any, Bulk())
+    result = handler(job)
+
+    assert isinstance(result, JobContinuation)
+    assert calls == [("financial-indicators", "2026-03-31", 1)]
+    assert state["page"] == 2
+    assert state["full_history_plan_version"] == 6
+    assert state["expected"] == 6000
+    assert state["matched"] == 0
+    assert state["page_fingerprints"] == []
+
+
 def test_old_completed_financial_reports_skip_before_ninety_day_refresh():
     container, calls, registry, job = setup_collection()
     handler = registry.get(job.job_type)
@@ -206,7 +243,7 @@ def test_old_completed_financial_reports_skip_before_ninety_day_refresh():
     checkpoint = {
         "completed_at": (container.authentication.clock.now() - timedelta(days=89)).isoformat()
     }
-    checkpoint_key = "balance-sheets:2024-12-31:pit-v6"
+    checkpoint_key = "balance-sheets:2024-12-31:pit-v7"
     container.collection_checkpoints[checkpoint_key] = checkpoint.copy()
     handler(job)
     assert job.payload["collection"]["unit"] == index + 1
@@ -282,7 +319,7 @@ def test_bulk_pages_resume_without_repeating_previous_page_and_checkpoint_histor
     assert [row[2] for row in seen] == [1, 2]
     assert len(seen[0][3]) == 41
     assert job.payload["collection"]["unit"] == 3
-    assert "balance-sheets:2026-06-30:pit-v6" in container.collection_checkpoints
+    assert "balance-sheets:2026-06-30:pit-v7" in container.collection_checkpoints
     assert not container.jobs.list_all()
 
 
@@ -361,7 +398,7 @@ def test_repeated_provider_page_cannot_complete_the_dataset():
     handler(job)
     assert job.payload["collection"]["page"] == 2
     assert job.payload["collection"]["retries"] == 1
-    assert "balance-sheets:2026-06-30:pit-v6" not in container.collection_checkpoints
+    assert "balance-sheets:2026-06-30:pit-v7" not in container.collection_checkpoints
 
 
 def test_cross_day_collection_does_not_discard_current_snapshot_as_future_data():
@@ -416,14 +453,14 @@ def test_business_upgrade_resets_legacy_stock_cursor_then_resumes_pages_without_
     handler(job)
     assert state["page"] == 2 and state["last_symbol"] == ""
     assert (
-        f"business-compositions:{work[index]['period']}:pit-v6"
+        f"business-compositions:{work[index]['period']}:pit-v7"
         not in container.collection_checkpoints
     )
     handler(job)
     assert [item[2] for item in seen] == [1, 2]
     assert state["unit"] == index + 1
     assert (
-        f"business-compositions:{work[index]['period']}:pit-v6" in container.collection_checkpoints
+        f"business-compositions:{work[index]['period']}:pit-v7" in container.collection_checkpoints
     )
     assert len(calls) == 1  # 仅初始化时的交易日历，未调用逐股同步。
     assert not container.jobs.list_all()
@@ -443,7 +480,7 @@ def test_business_refresh_uses_period_checkpoints_and_thirty_day_recent_ttl(
     state["unit"] = units(date(2026, 9, 28)).index(
         {"dataset": "business-compositions", "period": period}
     )
-    container.collection_checkpoints[f"business-compositions:{period}:pit-v6"] = {
+    container.collection_checkpoints[f"business-compositions:{period}:pit-v7"] = {
         "completed_at": (container.authentication.clock.now() - timedelta(days=age)).isoformat()
     }
     seen = []
@@ -469,7 +506,7 @@ def test_financial_historical_checkpoint_refreshes_quarterly(age, should_fetch):
     period = "2024-12-31"
     dataset = "financial-indicators"
     state["unit"] = units(date(2026, 9, 28)).index({"dataset": dataset, "period": period})
-    container.collection_checkpoints[f"{dataset}:{period}:pit-v6"] = {
+    container.collection_checkpoints[f"{dataset}:{period}:pit-v7"] = {
         "completed_at": (container.authentication.clock.now() - timedelta(days=age)).isoformat()
     }
     seen = []
@@ -502,7 +539,7 @@ def test_failed_business_page_does_not_checkpoint_and_continues_other_report_per
         handler(job)
     assert state["unit"] == index + 1
     assert (
-        f"business-compositions:{work[index]['period']}:pit-v6"
+        f"business-compositions:{work[index]['period']}:pit-v7"
         not in container.collection_checkpoints
     )
     assert state["failed"][0]["period"] == work[index]["period"]
