@@ -123,6 +123,28 @@ def test_early_report_date_is_retained_but_not_visible_before_observation():
     assert saved["published_at"].startswith("2025-11-01")
 
 
+def test_same_digest_financial_row_repairs_an_existing_observed_timestamp():
+    store = InMemoryMarketDataStore({}, {}, set())
+    service = MarketDataSyncService({"financial-indicators": Feed([report()])}, store)
+    service.sync("financial-indicators", symbols=["000001"], end_day=date(2026, 9, 30))
+
+    original = store.list_records("financial-indicators")[0]
+    record_key = ("financial-indicators", original["record_key"])
+    store.market_records[record_key] = {
+        **original,
+        "available_at": Feed.now.isoformat(),
+        "availability_basis": "observed",
+    }
+
+    result = service.sync("financial-indicators", symbols=["000001"], end_day=date(2026, 9, 30))
+
+    repaired = store.list_records("financial-indicators")[0]
+    assert result["record_count"] == 1
+    assert repaired["available_at"] == "2026-03-21T23:59:59+08:00"
+    assert repaired["availability_basis"] == "source_revision"
+    assert repaired["pit_time_correction"]["previous_availability_basis"] == "observed"
+
+
 def test_dividend_implementation_notice_is_pit_time_without_revision_timestamp():
     store = InMemoryMarketDataStore({}, {}, set())
 
@@ -172,6 +194,51 @@ def test_dividend_implementation_notice_is_pit_time_without_revision_timestamp()
     revised = store.list_records("dividend-plans")[-1]
     assert revised["availability_basis"] == "observed_revision"
     assert revised["available_at"] == Feed.now.isoformat()
+
+
+def test_same_digest_dividend_repairs_an_existing_observed_timestamp_idempotently():
+    store = InMemoryMarketDataStore({}, {}, set())
+    row = normalize_financial(
+        "dividend-plans",
+        "000001",
+        {
+            "SECURITY_CODE": "000001",
+            "REPORT_DATE": "2024-12-31",
+            "PLAN_NOTICE_DATE": "2025-04-03",
+            "NOTICE_DATE": "2025-06-20",
+            "EQUITY_RECORD_DATE": "2025-06-25",
+            "EX_DIVIDEND_DATE": "2025-06-26",
+            "PRETAX_BONUS_RMB": "1.25",
+        },
+    )
+    service = MarketDataSyncService({"dividend-plans": Feed([row])}, store)
+    service.sync("dividend-plans", symbols=["000001"], end_day=date(2026, 9, 30))
+
+    original = store.list_records("dividend-plans")[0]
+    original_key = ("dividend-plans", original["record_key"])
+    store.market_records[original_key] = {
+        **original,
+        "available_at": Feed.now.isoformat(),
+        "availability_basis": "observed",
+    }
+
+    result = service.sync("dividend-plans", symbols=["000001"], end_day=date(2026, 9, 30))
+
+    repaired = store.list_records("dividend-plans")[0]
+    assert result["record_count"] == 1
+    assert repaired["record_key"] == original["record_key"]
+    assert repaired["available_at"] == "2025-06-20T23:59:59+08:00"
+    assert repaired["availability_basis"] == "implementation_announcement"
+    assert repaired["pit_time_correction"] == {
+        "previous_available_at": Feed.now.isoformat(),
+        "previous_availability_basis": "observed",
+        "previous_fetched_at": Feed.now.isoformat(),
+        "corrected_at": Feed.now.isoformat(),
+    }
+
+    repeated = service.sync("dividend-plans", symbols=["000001"], end_day=date(2026, 9, 30))
+    assert repeated["unchanged_count"] == 1
+    assert len(store.list_records("dividend-plans")) == 1
 
 
 def test_latest_revision_compares_instants_across_source_and_observed_timezones():

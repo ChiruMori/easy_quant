@@ -95,10 +95,6 @@ def save_financial_rows(store, dataset, rows, source, fetched):
                 raw, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str
             )
             digest = hashlib.sha256(f"{dataset}|{source}|{content}".encode()).hexdigest()
-            if digest in known:
-                unchanged += 1
-                candidate_parents.append(known[digest])
-                continue
             publication = raw.get("published_at")
             revision = raw.get("source_updated_at")
             # 东方财富分红实施公告的 NOTICE_DATE 直接披露实际登记日、除权日和派现金额。
@@ -106,6 +102,11 @@ def save_financial_rows(store, dataset, rows, source, fetched):
             dividend_implementation = bool(raw.get("ex_dividend_date") and raw.get("record_date"))
             dividend_publication = (
                 dataset == "dividend-plans" and publication and not raw.get("time_warning")
+            )
+            source_publication = (
+                publication
+                and not raw.get("time_warning")
+                and ((dataset in FINANCIAL_DATASETS and revision) or dataset == "dividend-plans")
             )
             available = (
                 max(datetime.fromisoformat(value) for value in (publication, revision) if value)
@@ -143,6 +144,34 @@ def save_financial_rows(store, dataset, rows, source, fetched):
                 if dividend_publication
                 else "observed"
             )
+            if digest in known:
+                previous_record = known[digest]
+                previous_available = datetime.fromisoformat(str(previous_record["available_at"]))
+                if (
+                    source_publication
+                    and previous_available != available
+                    and hasattr(store, "correct_record_availability")
+                ):
+                    corrected = {
+                        **raw,
+                        "record_key": digest,
+                        "source": source,
+                        "fetched_at": fetched.isoformat(),
+                        "available_at": available.isoformat(),
+                        "publication_time_known": bool(publication),
+                        "availability_basis": basis,
+                    }
+                    corrected = store.correct_record_availability(
+                        dataset, corrected, previous_available
+                    )
+                    if corrected:
+                        saved += 1
+                        known[digest] = corrected
+                        candidate_parents.append(corrected)
+                        continue
+                unchanged += 1
+                candidate_parents.append(previous_record)
+                continue
             previous_identity = [row for row in previous if _same_financial_values(row, raw)]
             latest_previous = max(
                 (datetime.fromisoformat(str(row["available_at"])) for row in previous),

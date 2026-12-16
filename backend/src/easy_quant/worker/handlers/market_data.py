@@ -90,6 +90,7 @@ def register_market_data_handlers(
 
     registry.register("market-data-nightly", nightly)
     registry.register("market-data-collection", nightly)
+    registry.register("market-data-history-backfill", nightly)
 
     def acquire(job) -> dict[str, object]:
         if container is None or container.data_sync is None:

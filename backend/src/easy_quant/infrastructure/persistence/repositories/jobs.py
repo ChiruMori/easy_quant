@@ -46,6 +46,18 @@ class InMemoryJobRepository:
             )
             if active:
                 return active
+        if job.job_type == "market-data-history-backfill":
+            active = next(
+                (
+                    item
+                    for item in self.items.values()
+                    if item.job_type == job.job_type
+                    and item.status in {JobStatus.QUEUED, JobStatus.RUNNING}
+                ),
+                None,
+            )
+            if active:
+                return active
         existing = next(
             (item for item in self.items.values() if item.business_key == job.business_key), None
         )
@@ -144,6 +156,17 @@ class SqlAlchemyJobRepository:
                     select(JobModel)
                     .where(
                         JobModel.job_type.in_(["market-data-nightly", "market-data-collection"]),
+                        JobModel.status.in_([JobStatus.QUEUED.value, JobStatus.RUNNING.value]),
+                    )
+                    .limit(1)
+                )
+                if active:
+                    return self._to_domain(active)
+            if job.job_type == "market-data-history-backfill":
+                active = session.scalar(
+                    select(JobModel)
+                    .where(
+                        JobModel.job_type == job.job_type,
                         JobModel.status.in_([JobStatus.QUEUED.value, JobStatus.RUNNING.value]),
                     )
                     .limit(1)

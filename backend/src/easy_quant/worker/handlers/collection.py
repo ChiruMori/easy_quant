@@ -18,13 +18,16 @@ from easy_quant.domain.market_data.indices import is_index
 from easy_quant.infrastructure.persistence.recovery import storage_failure
 
 logger = logging.getLogger(__name__)
-FINANCIAL_PIT_CHECKPOINT_VERSION = 5
+FINANCIAL_PIT_CHECKPOINT_VERSION = 6
+SECURITY_STATUS_CHECKPOINT_VERSION = 2
+HISTORICAL_DATA_START = date(1990, 1, 1)
 
 
-def units(day):
+def units(day, *, full_history=False):
+    first_year = HISTORICAL_DATA_START.year if full_history else day.year - 5
     periods = [
         date(year, month, end).isoformat()
-        for year in range(day.year - 5, day.year + 1)
+        for year in range(first_year, day.year + 1)
         for month, end in ((3, 31), (6, 30), (9, 30), (12, 31))
         if date(year, month, end) < day
     ]
@@ -43,6 +46,10 @@ def units(day):
             result.append({"dataset": "company-profiles", "period": ""})
         for key in ("dividend-plans", "shareholder-counts"):
             result.append({"dataset": key, "period": period})
+    if full_history:
+        result.extend({"dataset": "business-compositions", "period": period} for period in periods)
+        result.append({"dataset": "security-status-history", "period": ""})
+        return result
     result.extend(
         {"dataset": key, "period": ""}
         for key in (
@@ -93,7 +100,10 @@ def collect(container, job, enabled_sources):
         state["failed_count"] = max(len(state["failed"]), state.get("failed_count", 0) - removed)
         state["tdx_daily_owner"] = True
     day = date.fromisoformat(state["day"])
-    work = units(day)
+    full_history = (
+        job.job_type == "market-data-history-backfill" or job.payload.get("full_history") is True
+    )
+    work = units(day, full_history=full_history)
     if state["unit"] >= len(work):
         result = summary(state, work, "采集范围处理完成")
         if state["failed"]:
@@ -104,9 +114,13 @@ def collect(container, job, enabled_sources):
     checkpoints = container.collection_checkpoints
     if dataset == "security-status-history" and not state.get("security_status_start_day"):
         requested_start = job.payload.get("security_status_start_day")
-        previous_status_checkpoint = checkpoints.get("security-status-history:v1")
+        previous_status_checkpoint = checkpoints.get(
+            f"security-status-history:v{SECURITY_STATUS_CHECKPOINT_VERSION}"
+        )
         if requested_start:
             status_start = date.fromisoformat(str(requested_start))
+        elif full_history:
+            status_start = HISTORICAL_DATA_START
         elif previous_status_checkpoint:
             status_start = max(
                 date(1990, 1, 1),
@@ -133,6 +147,8 @@ def collect(container, job, enabled_sources):
     checkpoint_key = (
         f"{dataset}:{period}:pit-v{FINANCIAL_PIT_CHECKPOINT_VERSION}"
         if dataset in FINANCIAL_DATASETS
+        else f"{dataset}:v{SECURITY_STATUS_CHECKPOINT_VERSION}"
+        if dataset == "security-status-history"
         else f"{dataset}:{period}"
     )
     previous = checkpoints.get(checkpoint_key)
@@ -152,7 +168,9 @@ def collect(container, job, enabled_sources):
         if dataset == "daily-bars"
         else now - datetime.fromisoformat(previous["completed_at"]) < ttl
     )
-    if dataset == "security-status-history" and job.payload.get("security_status_start_day"):
+    if dataset == "security-status-history" and (
+        job.payload.get("security_status_start_day") or full_history
+    ):
         fresh = False
     done = False
     symbol = ""

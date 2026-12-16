@@ -68,7 +68,12 @@ class Worker:
             return False
         log = (
             logger.debug
-            if job.job_type in {"market-data-nightly", "market-data-collection"}
+            if job.job_type
+            in {
+                "market-data-nightly",
+                "market-data-collection",
+                "market-data-history-backfill",
+            }
             else logger.info
         )
         log(
@@ -129,6 +134,7 @@ class Worker:
             data_job = job.job_type in {
                 "market-data-nightly",
                 "market-data-collection",
+                "market-data-history-backfill",
                 "market-data-acquisition",
                 "index-daily-update",
                 "tdx-equity-enrichment",

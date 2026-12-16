@@ -11,8 +11,9 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, cast
 
-from sqlalchemy import Table, case, delete, func, literal, or_, select, tuple_, union_all
+from sqlalchemy import Table, case, delete, func, literal, or_, select, tuple_, union_all, update
 from sqlalchemy.dialects.mysql import insert
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
 from easy_quant.domain.market_data.fundamentals import FINANCIAL_DATASETS
@@ -444,6 +445,26 @@ class InMemoryMarketDataStore:
             ):
                 self.market_records[(dataset_key, key)] = row
         return overwritten
+
+    def correct_record_availability(self, dataset_key, row, previous_available_at):
+        key = (dataset_key, str(row["record_key"]))
+        previous = self.market_records.get(key)
+        if (
+            previous is None
+            or datetime.fromisoformat(str(previous["available_at"])) != previous_available_at
+        ):
+            return None
+        corrected = {
+            **row,
+            "pit_time_correction": {
+                "previous_available_at": str(previous["available_at"]),
+                "previous_availability_basis": previous.get("availability_basis"),
+                "previous_fetched_at": previous.get("fetched_at"),
+                "corrected_at": row["fetched_at"],
+            },
+        }
+        self.market_records[key] = corrected
+        return corrected
 
     def has_records(self, dataset: str):
         return any(key[0] == dataset for key in self.market_records)
@@ -1197,6 +1218,44 @@ class SqlAlchemyMarketDataStore:
             )
         self.session.commit()
         return overwritten
+
+    @idempotent_operation("market-records.correct-pit-availability")
+    def correct_record_availability(self, dataset_key, row, previous_available_at):
+        record_key = str(row["record_key"])
+        model = self.session.get(JsonMarketRecordModel, (dataset_key, record_key))
+        if model is None or model.available_at != previous_available_at:
+            self.session.rollback()
+            return None
+        previous = decode_record(model.payload_json)
+        corrected = {
+            **row,
+            "pit_time_correction": {
+                "previous_available_at": str(previous["available_at"]),
+                "previous_availability_basis": previous.get("availability_basis"),
+                "previous_fetched_at": previous.get("fetched_at"),
+                "corrected_at": row["fetched_at"],
+            },
+        }
+        result = cast(
+            CursorResult,
+            self.session.execute(
+                update(JsonMarketRecordModel)
+                .where(
+                    JsonMarketRecordModel.dataset_key == dataset_key,
+                    JsonMarketRecordModel.record_key == record_key,
+                    JsonMarketRecordModel.available_at == previous_available_at,
+                )
+                .values(
+                    payload_json=encode_record(corrected),
+                    available_at=datetime.fromisoformat(str(corrected["available_at"])),
+                ),
+            ),
+        )
+        if result.rowcount != 1:
+            self.session.rollback()
+            return None
+        self.session.commit()
+        return corrected
 
     def has_records(self, dataset: str):
         return (
