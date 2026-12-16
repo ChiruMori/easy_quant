@@ -43,6 +43,32 @@ def setup_collection():
     return container, calls, registry, job
 
 
+def test_full_history_backfill_preempts_older_due_collection_job():
+    container = make_test_container()
+    now = container.authentication.clock.now()
+    regular = Job(
+        "regular",
+        "market-data-collection",
+        "regular",
+        {},
+        now - timedelta(hours=1),
+    )
+    backfill = Job(
+        "pit-history",
+        "market-data-history-backfill",
+        "pit-history",
+        {},
+        now,
+    )
+    container.jobs.enqueue(regular)
+    container.jobs.enqueue(backfill)
+
+    claimed = container.jobs.claim_due("worker", now, now + timedelta(minutes=5))
+
+    assert claimed is not None
+    assert claimed.id == "pit-history"
+
+
 def test_full_history_mode_covers_all_available_quarters_without_expanding_nightly_units():
     day = date(2026, 9, 28)
     nightly = units(day)

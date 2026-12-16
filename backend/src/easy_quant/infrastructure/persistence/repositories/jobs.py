@@ -8,7 +8,7 @@ from datetime import datetime
 from threading import RLock
 from typing import cast
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import case, func, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
@@ -74,7 +74,16 @@ class InMemoryJobRepository:
 
     def claim_due(self, worker_id: str, now: datetime, lease_until: datetime) -> Job | None:
         with self._lock:
-            job = next((item for item in self.items.values() if item.can_be_claimed(now)), None)
+            due = [item for item in self.items.values() if item.can_be_claimed(now)]
+            job = min(
+                due,
+                key=lambda item: (
+                    item.job_type != "market-data-history-backfill",
+                    item.available_at,
+                    item.id,
+                ),
+                default=None,
+            )
             if job:
                 job.claim(worker_id, now, lease_until)
             return deepcopy(job)
@@ -212,7 +221,14 @@ class SqlAlchemyJobRepository:
                         & (JobModel.lease_until <= now),
                     ),
                 )
-                .order_by(JobModel.available_at, JobModel.id)
+                .order_by(
+                    case(
+                        (JobModel.job_type == "market-data-history-backfill", 0),
+                        else_=1,
+                    ),
+                    JobModel.available_at,
+                    JobModel.id,
+                )
                 .limit(1)
                 .with_for_update(skip_locked=True)
             )
