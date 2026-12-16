@@ -80,6 +80,14 @@ class EastMoneyBulkFinancialSource:
             response.raise_for_status()
             payload = response.json(parse_float=Decimal)
             result = payload.get("result")
+            if (
+                payload.get("success") is False
+                and str(payload.get("code")) == "9201"
+                and payload.get("message") == "返回数据为空"
+            ):
+                self._disclosure_period = period
+                self._disclosure_times_by_symbol = {}
+                return {}
             if payload.get("success") is not True or not isinstance(result, dict):
                 raise ValueError("财务披露时间接口拒绝请求")
             disclosures = result.get("data")
@@ -144,6 +152,19 @@ class EastMoneyBulkFinancialSource:
         response.raise_for_status()
         payload = response.json(parse_float=Decimal)
         result = payload.get("result")
+        if (
+            payload.get("success") is False
+            and str(payload.get("code")) == "9201"
+            and payload.get("message") == "返回数据为空"
+        ):
+            return BulkPage(
+                [],
+                0,
+                0,
+                hashlib.sha256(f"{dataset}|{period}|empty".encode()).hexdigest(),
+                "",
+                "",
+            )
         if payload.get("success") is not True or not isinstance(result, dict):
             raise ValueError("批量财务接口拒绝请求，不能视为空数据")
         count, pages = int(result["count"]), int(result["pages"])

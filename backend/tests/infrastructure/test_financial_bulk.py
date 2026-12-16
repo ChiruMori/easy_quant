@@ -143,6 +143,33 @@ def test_incomplete_bulk_page_is_rejected_before_persistence(result):
         EastMoneyBulkFinancialSource(client).page("balance-sheets", "2025-12-31", 1, {"000001"})
 
 
+def test_explicit_source_no_data_period_is_an_empty_page_but_other_rejections_fail():
+    def response(code, message):
+        return httpx.Response(
+            200,
+            json={"success": False, "result": None, "code": code, "message": message},
+        )
+
+    with httpx.Client(
+        transport=httpx.MockTransport(lambda _: response(9201, "返回数据为空"))
+    ) as client:
+        page = EastMoneyBulkFinancialSource(client).page(
+            "financial-indicators", "1990-03-31", 1, {"000001"}
+        )
+
+    assert (page.count, page.pages, page.rows, page.failures) == (0, 0, [], [])
+
+    with (
+        httpx.Client(
+            transport=httpx.MockTransport(lambda _: response(9501, "字段不存在"))
+        ) as client,
+        pytest.raises(ValueError, match="不能视为空数据"),
+    ):
+        EastMoneyBulkFinancialSource(client).page(
+            "financial-indicators", "1990-03-31", 1, {"000001"}
+        )
+
+
 def test_invalid_stock_does_not_discard_other_stocks_and_exposes_context():
     rows = [
         FIXTURE["indicators"],

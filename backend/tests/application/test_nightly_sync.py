@@ -56,6 +56,12 @@ def test_full_history_mode_covers_all_available_quarters_without_expanding_night
     assert {"dataset": "security-status-history", "period": ""} in full_history
     assert not any(unit["dataset"] == "trading-status" for unit in full_history)
     assert any(unit["dataset"] == "trading-status" for unit in nightly)
+    assert full_history.index(
+        {"dataset": "security-status-history", "period": ""}
+    ) < full_history.index({"dataset": "financial-indicators", "period": "2026-06-30"})
+    assert full_history.index(
+        {"dataset": "financial-indicators", "period": "1990-03-31"}
+    ) < full_history.index({"dataset": "balance-sheets", "period": "1990-12-31"})
 
 
 def test_full_history_status_rebuild_starts_at_1990_and_keeps_incremental_checkpoint():
@@ -82,6 +88,37 @@ def test_full_history_status_rebuild_starts_at_1990_and_keeps_incremental_checkp
     assert state["security_status_start_day"] == "1990-01-01"
     assert state["page"] == 3
     assert "security-status-history:v2" not in container.collection_checkpoints
+    assert state["full_history_plan_version"] == 3
+
+
+def test_full_history_plan_upgrade_preserves_existing_status_page_cursor():
+    container, _, registry, job = setup_collection()
+    job.job_type = "market-data-history-backfill"
+    handler = registry.get(job.job_type)
+    handler(job)
+    state = job.payload["collection"]
+    state.update(
+        unit=2,
+        page=3,
+        last_symbol="000019",
+        security_status_start_day="1990-01-01",
+        full_history_plan_version=2,
+    )
+    requested_symbols = []
+
+    class StatusHistory:
+        def page(self, symbols, *_args):
+            requested_symbols.extend(symbols)
+            return [], []
+
+    container.security_status_source = cast(Any, StatusHistory())
+    result = handler(job)
+
+    assert isinstance(result, JobContinuation)
+    assert requested_symbols == [f"{code:06d}" for code in range(20, 30)]
+    assert state["page"] == 4
+    assert state["last_symbol"] == "000029"
+    assert state["full_history_plan_version"] == 3
 
 
 def test_old_completed_financial_reports_skip_before_ninety_day_refresh():

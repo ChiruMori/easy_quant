@@ -122,24 +122,28 @@ def collect(container, job, enabled_sources):
     full_history = (
         job.job_type == "market-data-history-backfill" or job.payload.get("full_history") is True
     )
-    if full_history and state.get("full_history_plan_version") != 2:
-        state.update(
-            unit=2,
-            page=1,
-            last_symbol="",
-            retries=0,
-            expected=None,
-            pages=None,
-            matched=0,
-            page_fingerprints=[],
-            page_last_code="",
-            had_failure=False,
-        )
-        state["failed"] = [
-            item for item in state.get("failed", []) if item.get("dataset") != "trading-status"
-        ]
-        state["failed_count"] = len(state["failed"])
-        state["full_history_plan_version"] = 2
+    plan_version = state.get("full_history_plan_version")
+    if full_history and plan_version != 3:
+        if plan_version is None:
+            state.update(
+                unit=2,
+                page=1,
+                last_symbol="",
+                retries=0,
+                expected=None,
+                pages=None,
+                matched=0,
+                page_fingerprints=[],
+                page_last_code="",
+                had_failure=False,
+            )
+            state["failed"] = [
+                item for item in state.get("failed", []) if item.get("dataset") != "trading-status"
+            ]
+            state["failed_count"] = len(state["failed"])
+        elif plan_version != 2:
+            raise ValueError("全历史回补游标版本不受支持，保留任务数据等待迁移")
+        state["full_history_plan_version"] = 3
     work = units(day, full_history=full_history)
     if state["unit"] >= len(work):
         result = summary(state, work, "采集范围处理完成")
