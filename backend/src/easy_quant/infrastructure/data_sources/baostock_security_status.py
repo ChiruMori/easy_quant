@@ -12,6 +12,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 ZONE = ZoneInfo("Asia/Shanghai")
+HISTORY_PAGE_SIZE = 10000
 
 
 class BaoStockSecurityStatusSource:
@@ -19,6 +20,16 @@ class BaoStockSecurityStatusSource:
         self.api = api
         self.sleeper = sleeper
         self.logged_in = False
+        query = getattr(api, "query_history_k_data_plus", None)
+        source_globals = getattr(query, "__globals__", {})
+        constants = source_globals.get("cons") if isinstance(source_globals, dict) else None
+        current_page_size = getattr(constants, "BAOSTOCK_PER_PAGE_COUNT", None)
+        if (
+            constants is not None
+            and isinstance(current_page_size, int)
+            and current_page_size < HISTORY_PAGE_SIZE
+        ):
+            constants.BAOSTOCK_PER_PAGE_COUNT = HISTORY_PAGE_SIZE
 
     def page(
         self,

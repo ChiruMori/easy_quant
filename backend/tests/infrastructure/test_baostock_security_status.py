@@ -1,6 +1,8 @@
 from datetime import date
+from types import SimpleNamespace
 
 from easy_quant.infrastructure.data_sources.baostock_security_status import (
+    HISTORY_PAGE_SIZE,
     BaoStockSecurityStatusSource,
 )
 
@@ -75,3 +77,12 @@ def test_status_history_emits_only_state_transitions_with_effective_day_visibili
     assert rows[1]["available_at"] == "2025-04-01T08:55:00+08:00"
     assert rows[1]["availability_basis"] == "effective_date_reconstruction"
     assert len(api.calls) == 1
+
+
+def test_source_increases_baostock_page_size_for_full_history_queries(monkeypatch):
+    constants = SimpleNamespace(BAOSTOCK_PER_PAGE_COUNT=2000)
+    monkeypatch.setitem(FakeBaoStock.query_history_k_data_plus.__globals__, "cons", constants)
+
+    BaoStockSecurityStatusSource(FakeBaoStock([]))
+
+    assert constants.BAOSTOCK_PER_PAGE_COUNT == HISTORY_PAGE_SIZE
