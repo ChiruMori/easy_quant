@@ -124,7 +124,7 @@ def collect(container, job, enabled_sources):
         job.job_type == "market-data-history-backfill" or job.payload.get("full_history") is True
     )
     plan_version = state.get("full_history_plan_version")
-    if full_history and plan_version != 4:
+    if full_history and plan_version != 5:
         if plan_version is None:
             state.update(
                 unit=2,
@@ -154,7 +154,30 @@ def collect(container, job, enabled_sources):
                 if not is_index(symbol) and not symbol.startswith(("4", "8", "92"))
             ]
             last_symbol = str(state.get("last_symbol") or "")
-            state["page"] = bisect_right(symbols, last_symbol) + 1
+            next_index = bisect_right(symbols, last_symbol)
+            state["security_status_start_index"] = next_index
+            state["page"] = next_index // 10 + 1
+            state.update(
+                retries=0,
+                expected=None,
+                pages=None,
+                matched=0,
+                page_fingerprints=[],
+                page_last_code="",
+                had_failure=False,
+            )
+        elif plan_version == 4:
+            instruments = {
+                str(item["symbol"]): item for item in container.market_data.list_instruments()
+            }
+            symbols = [
+                symbol
+                for symbol in sorted(instruments)
+                if not is_index(symbol) and not symbol.startswith(("4", "8", "92"))
+            ]
+            state["security_status_start_index"] = bisect_right(
+                symbols, str(state.get("last_symbol") or "")
+            )
             state.update(
                 retries=0,
                 expected=None,
@@ -166,7 +189,7 @@ def collect(container, job, enabled_sources):
             )
         else:
             raise ValueError("全历史回补游标版本不受支持，保留任务数据等待迁移")
-        state["full_history_plan_version"] = 4
+        state["full_history_plan_version"] = 5
     work = units(day, full_history=full_history)
     if state["unit"] >= len(work):
         result = summary(state, work, "采集范围处理完成")
@@ -312,8 +335,14 @@ def collect(container, job, enabled_sources):
                 for symbol in sorted(instruments)
                 if not is_index(symbol) and not symbol.startswith(("4", "8", "92"))
             ]
-            batch_size = 1 if full_history else 10
-            start_index = (state["page"] - 1) * batch_size
+            batch_size = 10
+            start_index = (
+                int(state.get("security_status_start_index", 0))
+                if full_history
+                else (state["page"] - 1) * batch_size
+            )
+            if full_history:
+                state["page"] = start_index // batch_size + 1
             batch = symbols[start_index : start_index + batch_size]
             if not batch:
                 raise ValueError("证券清单为空，无法重建历史 ST 状态")
@@ -345,6 +374,8 @@ def collect(container, job, enabled_sources):
                 state["failed"] = [*state["failed"], *failures][:20]
                 state["had_failure"] = True
             state["page"] += 1
+            if full_history:
+                state["security_status_start_index"] = start_index + len(batch)
             state["last_symbol"] = batch[-1]
             pages = (len(symbols) + batch_size - 1) // batch_size
             state["pages"] = pages
