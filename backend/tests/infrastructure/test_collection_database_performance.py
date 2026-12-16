@@ -238,3 +238,41 @@ def test_request_budget_crosses_claims_releases_read_session_and_does_not_poll_d
     worker.run_once()
     assert requests[1] - requests[0] == timedelta(seconds=5)
     assert len(checks) == 2
+
+
+def test_full_history_status_queries_use_short_request_interval():
+    container = make_test_container()
+    clock = cast(FixedClock, container.authentication.clock)
+    registry = JobHandlerRegistry()
+    requests = []
+
+    class Sleeper:
+        def sleep(self, seconds):
+            clock.advance(timedelta(seconds=seconds))
+
+    def handler(job):
+        def send(request):
+            requests.append(clock.now())
+            return httpx.Response(200)
+
+        with httpx.Client(
+            transport=httpx.MockTransport(send), event_hooks={"request": [before_data_request]}
+        ) as client:
+            client.get("https://fixture.invalid/status")
+            client.get("https://fixture.invalid/status")
+        return {}
+
+    registry.register("market-data-history-backfill", handler)
+    container.jobs.enqueue(
+        Job(
+            "history",
+            "market-data-history-backfill",
+            "history",
+            {"collection": {"dataset_key": "security-status-history"}},
+            clock.now(),
+        )
+    )
+    worker = Worker("w", container.jobs, registry, clock, Sleeper())
+
+    assert worker.run_once()
+    assert requests[1] - requests[0] == timedelta(milliseconds=250)
