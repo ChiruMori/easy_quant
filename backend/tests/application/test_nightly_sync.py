@@ -121,6 +121,49 @@ def test_full_history_plan_upgrade_preserves_existing_status_page_cursor():
     assert state["full_history_plan_version"] == 3
 
 
+def test_full_history_retries_failed_status_symbols_before_persisting_batch():
+    container, _, registry, job = setup_collection()
+    job.job_type = "market-data-history-backfill"
+    handler = registry.get(job.job_type)
+    handler(job)
+    state = job.payload["collection"]
+    state["unit"] = units(date(2026, 9, 28), full_history=True).index(
+        {"dataset": "security-status-history", "period": ""}
+    )
+    calls = []
+
+    class StatusHistory:
+        def page(self, symbols, *_args):
+            symbols = list(symbols)
+            calls.append(symbols)
+            if len(calls) == 1:
+                return [], [{"symbol": symbols[0], "message": "temporary timeout"}]
+            return (
+                [
+                    {
+                        "record_key": "status-history-retried",
+                        "symbol": symbols[0],
+                        "status": "active",
+                        "is_st": False,
+                        "effective_day": "1990-01-01",
+                        "available_at": "1990-01-01T08:55:00+08:00",
+                        "availability_basis": "effective_date_reconstruction",
+                    }
+                ],
+                [],
+            )
+
+    container.security_status_source = cast(Any, StatusHistory())
+    result = handler(job)
+
+    assert isinstance(result, JobContinuation)
+    assert len(calls[0]) == 10
+    assert calls[1] == [calls[0][0]]
+    assert state["records"] == 1
+    assert state["failed_count"] == 0
+    assert not state["failed"]
+
+
 def test_old_completed_financial_reports_skip_before_ninety_day_refresh():
     container, calls, registry, job = setup_collection()
     handler = registry.get(job.job_type)

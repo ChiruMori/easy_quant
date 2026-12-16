@@ -300,6 +300,18 @@ def collect(container, job, enabled_sources):
                 date.fromisoformat(state["security_status_start_day"]),
                 day,
             )
+            for _attempt in range(2):
+                if not failures:
+                    break
+                failed_symbols = [item["symbol"] for item in failures]
+                retry_rows, failures = container.security_status_source.page(
+                    failed_symbols,
+                    instruments,
+                    date.fromisoformat(state["security_status_start_day"]),
+                    day,
+                )
+                rows.extend(retry_rows)
+            rows = list({str(row["record_key"]): row for row in rows}.values())
             if rows:
                 container.market_data.upsert_records(
                     "security-status", rows, count_overwritten=False
