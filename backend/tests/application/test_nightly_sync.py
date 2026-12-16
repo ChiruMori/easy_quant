@@ -73,6 +73,7 @@ def test_full_history_status_rebuild_starts_at_1990_and_keeps_incremental_checkp
     state["unit"] = units(date(2026, 9, 28), full_history=True).index(
         {"dataset": "security-status-history", "period": ""}
     )
+    state.update(page=1, last_symbol="")
     requested_ranges = []
 
     class StatusHistory:
@@ -86,9 +87,9 @@ def test_full_history_status_rebuild_starts_at_1990_and_keeps_incremental_checkp
     assert isinstance(result, JobContinuation)
     assert requested_ranges == [(date(1990, 1, 1), date(2026, 9, 28))]
     assert state["security_status_start_day"] == "1990-01-01"
-    assert state["page"] == 3
+    assert state["page"] == 2
     assert "security-status-history:v2" not in container.collection_checkpoints
-    assert state["full_history_plan_version"] == 3
+    assert state["full_history_plan_version"] == 4
 
 
 def test_full_history_plan_upgrade_preserves_existing_status_page_cursor():
@@ -102,7 +103,7 @@ def test_full_history_plan_upgrade_preserves_existing_status_page_cursor():
         page=3,
         last_symbol="000019",
         security_status_start_day="1990-01-01",
-        full_history_plan_version=2,
+        full_history_plan_version=3,
     )
     requested_symbols = []
 
@@ -115,10 +116,11 @@ def test_full_history_plan_upgrade_preserves_existing_status_page_cursor():
     result = handler(job)
 
     assert isinstance(result, JobContinuation)
-    assert requested_symbols == [f"{code:06d}" for code in range(20, 30)]
-    assert state["page"] == 4
-    assert state["last_symbol"] == "000029"
-    assert state["full_history_plan_version"] == 3
+    assert len(requested_symbols) == 1
+    assert requested_symbols[0] > "000019"
+    assert state["page"] == 22
+    assert state["last_symbol"] == requested_symbols[0]
+    assert state["full_history_plan_version"] == 4
 
 
 def test_full_history_retries_failed_status_symbols_before_persisting_batch():
@@ -157,7 +159,7 @@ def test_full_history_retries_failed_status_symbols_before_persisting_batch():
     result = handler(job)
 
     assert isinstance(result, JobContinuation)
-    assert len(calls[0]) == 10
+    assert len(calls[0]) == 1
     assert calls[1] == [calls[0][0]]
     assert state["records"] == 1
     assert state["failed_count"] == 0

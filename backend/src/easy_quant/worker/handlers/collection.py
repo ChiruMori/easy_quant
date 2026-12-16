@@ -1,6 +1,7 @@
 """一个任务逐页推进；游标随领取结果原子保存，不创建子任务。"""
 
 import logging
+from bisect import bisect_right
 from datetime import date, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from zoneinfo import ZoneInfo
@@ -123,7 +124,7 @@ def collect(container, job, enabled_sources):
         job.job_type == "market-data-history-backfill" or job.payload.get("full_history") is True
     )
     plan_version = state.get("full_history_plan_version")
-    if full_history and plan_version != 3:
+    if full_history and plan_version != 4:
         if plan_version is None:
             state.update(
                 unit=2,
@@ -141,9 +142,31 @@ def collect(container, job, enabled_sources):
                 item for item in state.get("failed", []) if item.get("dataset") != "trading-status"
             ]
             state["failed_count"] = len(state["failed"])
-        elif plan_version != 2:
+        elif plan_version == 2:
+            pass
+        elif plan_version == 3:
+            instruments = {
+                str(item["symbol"]): item for item in container.market_data.list_instruments()
+            }
+            symbols = [
+                symbol
+                for symbol in sorted(instruments)
+                if not is_index(symbol) and not symbol.startswith(("4", "8", "92"))
+            ]
+            last_symbol = str(state.get("last_symbol") or "")
+            state["page"] = bisect_right(symbols, last_symbol) + 1
+            state.update(
+                retries=0,
+                expected=None,
+                pages=None,
+                matched=0,
+                page_fingerprints=[],
+                page_last_code="",
+                had_failure=False,
+            )
+        else:
             raise ValueError("全历史回补游标版本不受支持，保留任务数据等待迁移")
-        state["full_history_plan_version"] = 3
+        state["full_history_plan_version"] = 4
     work = units(day, full_history=full_history)
     if state["unit"] >= len(work):
         result = summary(state, work, "采集范围处理完成")
@@ -289,7 +312,7 @@ def collect(container, job, enabled_sources):
                 for symbol in sorted(instruments)
                 if not is_index(symbol) and not symbol.startswith(("4", "8", "92"))
             ]
-            batch_size = 10
+            batch_size = 1 if full_history else 10
             start_index = (state["page"] - 1) * batch_size
             batch = symbols[start_index : start_index + batch_size]
             if not batch:
