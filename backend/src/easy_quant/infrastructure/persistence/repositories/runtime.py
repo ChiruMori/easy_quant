@@ -416,7 +416,14 @@ class InMemoryMarketDataStore:
     ) -> int:
         overwritten = 0
         if dataset_key == "security-status":
-            latest = self.latest_records(dataset_key, sorted({row["symbol"] for row in rows}))
+            historical_rebuild = all(
+                row.get("availability_basis") == "effective_date_reconstruction" for row in rows
+            )
+            latest = (
+                {}
+                if historical_rebuild
+                else self.latest_records(dataset_key, sorted({row["symbol"] for row in rows}))
+            )
             changed = []
             for row in rows:
                 is_reconstructed_history = (
@@ -1161,7 +1168,14 @@ class SqlAlchemyMarketDataStore:
     ) -> int:
         overwritten = 0
         if dataset_key == "security-status" and rows:
-            latest = self.latest_records(dataset_key, sorted({row["symbol"] for row in rows}))
+            historical_rebuild = all(
+                row.get("availability_basis") == "effective_date_reconstruction" for row in rows
+            )
+            latest = (
+                {}
+                if historical_rebuild
+                else self.latest_records(dataset_key, sorted({row["symbol"] for row in rows}))
+            )
             changed = []
             for row in rows:
                 prior = latest.get(row["symbol"])
