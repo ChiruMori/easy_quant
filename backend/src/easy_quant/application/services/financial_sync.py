@@ -147,11 +147,9 @@ def save_financial_rows(store, dataset, rows, source, fetched):
             if digest in known:
                 previous_record = known[digest]
                 previous_available = datetime.fromisoformat(str(previous_record["available_at"]))
-                if (
-                    source_publication
-                    and previous_available != available
-                    and hasattr(store, "correct_record_availability")
-                ):
+                if source_publication and previous_available != available:
+                    if not hasattr(store, "correct_record_availability"):
+                        raise ValueError("数据仓储不支持可审计的 PIT 可见时间修复")
                     corrected = {
                         **raw,
                         "record_key": digest,
@@ -164,11 +162,12 @@ def save_financial_rows(store, dataset, rows, source, fetched):
                     corrected = store.correct_record_availability(
                         dataset, corrected, previous_available
                     )
-                    if corrected:
-                        saved += 1
-                        known[digest] = corrected
-                        candidate_parents.append(corrected)
-                        continue
+                    if not corrected:
+                        raise ValueError("PIT 记录并发变化，保留修订证据并在下次重试")
+                    saved += 1
+                    known[digest] = corrected
+                    candidate_parents.append(corrected)
+                    continue
                 unchanged += 1
                 candidate_parents.append(previous_record)
                 continue

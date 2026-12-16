@@ -1,5 +1,6 @@
 import json
 from datetime import UTC, date, datetime, timedelta
+from typing import cast
 
 import pytest
 
@@ -143,6 +144,24 @@ def test_same_digest_financial_row_repairs_an_existing_observed_timestamp():
     assert repaired["available_at"] == "2026-03-21T23:59:59+08:00"
     assert repaired["availability_basis"] == "source_revision"
     assert repaired["pit_time_correction"]["previous_availability_basis"] == "observed"
+
+
+def test_unrepaired_pit_timestamp_is_not_silently_reported_as_success():
+    store = InMemoryMarketDataStore({}, {}, set())
+    service = MarketDataSyncService({"financial-indicators": Feed([report()])}, store)
+    service.sync("financial-indicators", symbols=["000001"], end_day=date(2026, 9, 30))
+    row = store.list_records("financial-indicators")[0]
+    store.market_records[("financial-indicators", row["record_key"])] = {
+        **row,
+        "available_at": Feed.now.isoformat(),
+        "availability_basis": "observed",
+    }
+    store.correct_record_availability = lambda dataset_key, row, previous_available_at: None
+
+    with pytest.raises(AcquisitionFailed, match="同步失败") as caught:
+        service.sync("financial-indicators", symbols=["000001"], end_day=date(2026, 9, 30))
+    failures = cast(list[dict[str, str]], caught.value.details["failed_symbols"])
+    assert "并发变化" in failures[0]["message"]
 
 
 def test_dividend_implementation_notice_is_pit_time_without_revision_timestamp():
