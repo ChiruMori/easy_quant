@@ -35,6 +35,8 @@ def units(day, *, full_history=False):
     result = [{"dataset": key, "period": ""} for key in ("trading-calendar", "securities")]
     # 最新一期先覆盖全部股票，再补历史。股东与分红同样按报告期批量。
     for index, period in enumerate(periods):
+        if full_history:
+            continue
         for key in (
             "balance-sheets",
             "income-statements",
@@ -47,8 +49,25 @@ def units(day, *, full_history=False):
         for key in ("dividend-plans", "shareholder-counts"):
             result.append({"dataset": key, "period": period})
     if full_history:
-        result.extend({"dataset": "business-compositions", "period": period} for period in periods)
         result.append({"dataset": "security-status-history", "period": ""})
+        for period in periods:
+            result.extend(
+                {"dataset": key, "period": period}
+                for key in ("financial-indicators", "dividend-plans")
+            )
+        for period in periods:
+            result.extend(
+                {"dataset": key, "period": period}
+                for key in (
+                    "balance-sheets",
+                    "income-statements",
+                    "cash-flow-statements",
+                    "shareholder-counts",
+                    "business-compositions",
+                )
+            )
+        if periods:
+            result.append({"dataset": "company-profiles", "period": ""})
         return result
     result.extend(
         {"dataset": key, "period": ""}
@@ -103,6 +122,24 @@ def collect(container, job, enabled_sources):
     full_history = (
         job.job_type == "market-data-history-backfill" or job.payload.get("full_history") is True
     )
+    if full_history and state.get("full_history_plan_version") != 2:
+        state.update(
+            unit=2,
+            page=1,
+            last_symbol="",
+            retries=0,
+            expected=None,
+            pages=None,
+            matched=0,
+            page_fingerprints=[],
+            page_last_code="",
+            had_failure=False,
+        )
+        state["failed"] = [
+            item for item in state.get("failed", []) if item.get("dataset") != "trading-status"
+        ]
+        state["failed_count"] = len(state["failed"])
+        state["full_history_plan_version"] = 2
     work = units(day, full_history=full_history)
     if state["unit"] >= len(work):
         result = summary(state, work, "采集范围处理完成")

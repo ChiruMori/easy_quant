@@ -80,7 +80,7 @@ def test_full_history_status_rebuild_starts_at_1990_and_keeps_incremental_checkp
     assert isinstance(result, JobContinuation)
     assert requested_ranges == [(date(1990, 1, 1), date(2026, 9, 28))]
     assert state["security_status_start_day"] == "1990-01-01"
-    assert state["page"] == 2
+    assert state["page"] == 3
     assert "security-status-history:v2" not in container.collection_checkpoints
 
 
