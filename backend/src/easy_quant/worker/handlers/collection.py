@@ -19,7 +19,7 @@ from easy_quant.domain.market_data.indices import is_index
 from easy_quant.infrastructure.persistence.recovery import storage_failure
 
 logger = logging.getLogger(__name__)
-FINANCIAL_PIT_CHECKPOINT_VERSION = 7
+FINANCIAL_PIT_CHECKPOINT_VERSION = 8
 SECURITY_STATUS_CHECKPOINT_VERSION = 2
 HISTORICAL_DATA_START = date(1990, 1, 1)
 
