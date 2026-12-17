@@ -538,7 +538,13 @@ def collect(container, job, enabled_sources):
         state.pop("expected", None)
         state.pop("pages", None)
     return JobContinuation(
-        summary(state, work, "串行采集中；每次请求至少间隔5秒"),
+        summary(
+            state,
+            work,
+            "串行采集中；全历史请求间隔0.25秒"
+            if full_history
+            else "串行采集中；每次请求至少间隔5秒",
+        ),
         container.authentication.clock.now(),
     )
 

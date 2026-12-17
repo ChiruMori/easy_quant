@@ -73,6 +73,7 @@ def test_financial_versions_project_only_metadata_and_current_period():
     compiled = statements[0].compile(dialect=mysql.dialect())
     assert ["2026-09-30"] in compiled.params.values()
     assert "market_records.report_period IN" in str(compiled)
+    assert "FORCE INDEX (ix_market_records_dataset_period_symbol)" in str(compiled)
 
 
 def test_report_period_virtual_column_is_indexed_for_full_history_version_queries():
@@ -82,6 +83,7 @@ def test_report_period_virtual_column_is_indexed_for_full_history_version_querie
 
     table = cast(Table, JsonMarketRecordModel.__table__)
     assert table.c.report_period.computed is not None
+    assert "JSON_VALID" in str(table.c.report_period.computed.sqltext)
     assert any(index.name == "ix_market_records_dataset_period_symbol" for index in table.indexes)
 
 
@@ -254,7 +256,7 @@ def test_request_budget_crosses_claims_releases_read_session_and_does_not_poll_d
     assert len(checks) == 2
 
 
-def test_full_history_status_queries_use_short_request_interval():
+def test_full_history_queries_use_short_request_interval():
     container = make_test_container()
     clock = cast(FixedClock, container.authentication.clock)
     registry = JobHandlerRegistry()
@@ -272,8 +274,8 @@ def test_full_history_status_queries_use_short_request_interval():
         with httpx.Client(
             transport=httpx.MockTransport(send), event_hooks={"request": [before_data_request]}
         ) as client:
-            client.get("https://fixture.invalid/status")
-            client.get("https://fixture.invalid/status")
+            client.get("https://fixture.invalid/data")
+            client.get("https://fixture.invalid/data")
         return {}
 
     registry.register("market-data-history-backfill", handler)
@@ -282,7 +284,7 @@ def test_full_history_status_queries_use_short_request_interval():
             "history",
             "market-data-history-backfill",
             "history",
-            {"collection": {"dataset_key": "security-status-history"}},
+            {"collection": {"dataset_key": "balance-sheets"}},
             clock.now(),
         )
     )

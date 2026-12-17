@@ -102,7 +102,8 @@ class JsonMarketRecordModel(Base):
     report_period: Mapped[str | None] = mapped_column(
         String(10),
         Computed(
-            "NULLIF(JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.report_period')), 'null')",
+            "NULLIF(JSON_UNQUOTE(JSON_EXTRACT("
+            "IF(JSON_VALID(payload_json), payload_json, '{}'), '$.report_period')), 'null')",
             persisted=False,
         ),
         nullable=True,

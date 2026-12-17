@@ -1352,7 +1352,9 @@ class SqlAlchemyMarketDataStore:
                 )
                 .with_hint(
                     Record,
-                    "FORCE INDEX (ix_market_records_symbol_dataset_at)",
+                    "FORCE INDEX (ix_market_records_dataset_period_symbol)"
+                    if periods is not None
+                    else "FORCE INDEX (ix_market_records_symbol_dataset_at)",
                     dialect_name="mysql",
                 )
             )

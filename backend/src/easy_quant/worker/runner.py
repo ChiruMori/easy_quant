@@ -140,13 +140,7 @@ class Worker:
                 "tdx-equity-enrichment",
                 "tdx-daily-update",
             }
-            request_interval = (
-                0.25
-                if job.job_type == "market-data-history-backfill"
-                and job.payload.get("collection", {}).get("dataset_key")
-                == "security-status-history"
-                else 5.0
-            )
+            request_interval = 0.25 if job.job_type == "market-data-history-backfill" else 5.0
 
             def check_wait():
                 if lost.is_set():

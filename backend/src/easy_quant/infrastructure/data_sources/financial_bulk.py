@@ -190,6 +190,7 @@ class EastMoneyBulkFinancialSource:
                 "balance-sheets",
                 "income-statements",
                 "cash-flow-statements",
+                "business-compositions",
             }
             else {}
         )
@@ -203,16 +204,18 @@ class EastMoneyBulkFinancialSource:
             if symbol not in symbols:
                 continue
             try:
-                if disclosures:
-                    disclosure = disclosures.get(symbol)
-                    if disclosure:
-                        row = {
-                            **row,
-                            "NOTICE_DATE": disclosure.get("NOTICE_DATE"),
-                            "UPDATE_DATE": disclosure.get("UPDATE_DATE"),
-                            "EITIME": disclosure.get("EITIME"),
-                        }
+                disclosure = disclosures.get(symbol)
+                if disclosure:
+                    row = {
+                        **row,
+                        "NOTICE_DATE": disclosure.get("NOTICE_DATE"),
+                        "UPDATE_DATE": disclosure.get("UPDATE_DATE"),
+                        "EITIME": disclosure.get("EITIME"),
+                    }
                 item = normalize_financial(dataset, symbol, row)
+                if business and disclosure:
+                    for field in ("NOTICE_DATE", "UPDATE_DATE", "EITIME"):
+                        item["raw_fields"].pop(field, None)
                 if (
                     dataset
                     in {
@@ -224,6 +227,10 @@ class EastMoneyBulkFinancialSource:
                 ):
                     item["time_warning"] = (
                         f"{symbol} {dataset} {period}：无可靠披露/更新时间，按采集时间可见"
+                    )
+                elif business and not disclosure:
+                    item["time_warning"] = (
+                        f"{symbol} {dataset} {period}：未匹配到报告披露时间，按采集时间可见"
                     )
                 if not business:
                     item["source_format"] = "bulk-v1"

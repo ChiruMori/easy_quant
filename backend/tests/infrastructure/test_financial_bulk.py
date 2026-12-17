@@ -200,6 +200,14 @@ def test_business_bulk_matches_single_stock_contract_without_creating_metadata_o
         requests.append(request)
         if request.url.path.endswith("PageAjax"):
             return httpx.Response(200, json={"zygcfx": [row]})
+        if request.url.params["reportName"] == "RPT_LICO_FN_CPD":
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "result": {"count": 1, "pages": 1, "data": [FIXTURE["disclosure"]]},
+                },
+            )
         assert request.url.params["reportName"] == "RPT_F10_FN_MAINOP"
         assert request.url.params["filter"] == "(REPORT_DATE='2025-12-31')"
         assert request.url.params["pageSize"] == "500"
@@ -216,10 +224,18 @@ def test_business_bulk_matches_single_stock_contract_without_creating_metadata_o
         direct, _ = EastMoneyFinancialSource(client).fetch(
             SemanticRequest("business-compositions", {"symbol": "000001"}, "id")
         )
-    assert bulk.rows == json.loads(direct)
+    direct_rows = json.loads(direct)
+    assert len(bulk.rows) == len(direct_rows) == 1
+    for key, value in direct_rows[0].items():
+        if key not in {"published_at", "source_updated_at"}:
+            assert bulk.rows[0][key] == value
+    assert bulk.rows[0]["published_at"] == "2026-03-19T19:30:00+08:00"
+    assert bulk.rows[0]["source_updated_at"] == "2026-03-21T23:59:59+08:00"
+    assert "NOTICE_DATE" not in bulk.rows[0]["raw_fields"]
+    assert "UPDATE_DATE" not in bulk.rows[0]["raw_fields"]
     assert bulk.rows[0]["revenue_ratio"] == "12.500"
     assert bulk.rows[0]["gross_margin"] == "50.0"
-    assert len(requests) == 2
+    assert len(requests) == 3
 
 
 def test_business_can_split_one_stock_across_pages_and_keep_all_categories():
@@ -229,6 +245,14 @@ def test_business_can_split_one_stock_across_pages_and_keep_all_categories():
     ]
 
     def handle(request):
+        if request.url.params["reportName"] == "RPT_LICO_FN_CPD":
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "result": {"count": 1, "pages": 1, "data": [FIXTURE["disclosure"]]},
+                },
+            )
         page = int(request.url.params["pageNumber"])
         return httpx.Response(
             200,
@@ -243,3 +267,27 @@ def test_business_can_split_one_stock_across_pages_and_keep_all_categories():
         pages = [source.page("business-compositions", "2025-12-31", p, {"000001"}) for p in (1, 2)]
     assert [len(p.rows) for p in pages] == [500, 1]
     assert len({row["item_name"] for page in pages for row in page.rows}) == 501
+
+
+def test_business_without_report_disclosure_is_marked_as_observation_time():
+    row = {**FIXTURE["business"], "SECURITY_CODE": "000001"}
+
+    def handle(request):
+        if request.url.params["reportName"] == "RPT_LICO_FN_CPD":
+            return httpx.Response(
+                200,
+                json={"success": False, "code": 9201, "message": "返回数据为空"},
+            )
+        return httpx.Response(
+            200,
+            json={"success": True, "result": {"count": 1, "pages": 1, "data": [row]}},
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handle)) as client:
+        page = EastMoneyBulkFinancialSource(client).page(
+            "business-compositions", "2025-12-31", 1, {"000001"}
+        )
+
+    assert page.rows[0]["published_at"] is None
+    assert page.rows[0]["source_updated_at"] is None
+    assert "未匹配到报告披露时间" in page.rows[0]["time_warning"]
