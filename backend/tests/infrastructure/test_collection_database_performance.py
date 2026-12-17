@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from typing import cast
 
 import httpx
+from sqlalchemy import Table
 from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import Session
 
@@ -68,9 +69,20 @@ def test_financial_versions_project_only_metadata_and_current_period():
     result = store.list_record_versions("income-statements", ["000001"], periods=["2026-09-30"])
     assert result["000001"][0]["record_key"] == "hash"
     assert "payload_json" not in statements[0].selected_columns
+    assert "report_period" in statements[0].selected_columns
     compiled = statements[0].compile(dialect=mysql.dialect())
     assert ["2026-09-30"] in compiled.params.values()
-    assert "json_extract" in str(compiled)
+    assert "market_records.report_period IN" in str(compiled)
+
+
+def test_report_period_virtual_column_is_indexed_for_full_history_version_queries():
+    from easy_quant.infrastructure.persistence.models.market_data_records import (
+        JsonMarketRecordModel,
+    )
+
+    table = cast(Table, JsonMarketRecordModel.__table__)
+    assert table.c.report_period.computed is not None
+    assert any(index.name == "ix_market_records_dataset_period_symbol" for index in table.indexes)
 
 
 def test_missing_bar_query_only_projects_missing_dates_and_does_not_load_calendar_or_ohlc():

@@ -1339,7 +1339,9 @@ class SqlAlchemyMarketDataStore:
                 func.json_unquote(func.json_extract(Record.payload_json, f"$.{name}")), "null"
             ).label(name)
             for name in names
+            if name != "report_period"
         }
+        fields["report_period"] = Record.report_period.label("report_period")
         result = {}
         for offset in range(0, len(symbols), 100):
             statement = select(
@@ -1348,7 +1350,7 @@ class SqlAlchemyMarketDataStore:
                 Record.dataset_key == dataset_key, Record.symbol.in_(symbols[offset : offset + 100])
             )
             if periods is not None:
-                statement = statement.where(func.coalesce(fields["report_period"], "").in_(periods))
+                statement = statement.where(Record.report_period.in_(periods))
             for record in self.session.execute(statement):
                 row = dict(record._mapping)
                 row["available_at"] = row["available_at"].isoformat()
