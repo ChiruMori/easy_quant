@@ -11,7 +11,19 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, cast
 
-from sqlalchemy import Table, case, delete, func, literal, or_, select, tuple_, union_all, update
+from sqlalchemy import (
+    Table,
+    and_,
+    case,
+    delete,
+    func,
+    literal,
+    or_,
+    select,
+    tuple_,
+    union_all,
+    update,
+)
 from sqlalchemy.dialects.mysql import insert
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
@@ -471,6 +483,20 @@ class InMemoryMarketDataStore:
             },
         }
         self.market_records[key] = corrected
+        return corrected
+
+    def correct_record_availabilities(self, dataset_key, rows):
+        corrected = []
+        for row in rows:
+            previous_available_at = datetime.fromisoformat(row["previous_available_at"])
+            value = self.correct_record_availability(
+                dataset_key,
+                {key: item for key, item in row.items() if key != "previous_available_at"},
+                previous_available_at,
+            )
+            if value is None:
+                return None
+            corrected.append(value)
         return corrected
 
     def has_records(self, dataset: str):
@@ -1271,6 +1297,49 @@ class SqlAlchemyMarketDataStore:
         self.session.commit()
         return corrected
 
+    def correct_record_availabilities(self, dataset_key, rows):
+        Record = JsonMarketRecordModel
+        for offset in range(0, len(rows), 100):
+            batch = rows[offset : offset + 100]
+            expected = {str(row["record_key"]): row["previous_available_at"] for row in batch}
+            conditions = [
+                and_(
+                    Record.record_key == record_key,
+                    Record.available_at == datetime.fromisoformat(previous_available),
+                )
+                for record_key, previous_available in expected.items()
+            ]
+            payloads = {
+                str(row["record_key"]): encode_record(
+                    {key: value for key, value in row.items() if key != "previous_available_at"}
+                )
+                for row in batch
+            }
+            availability = {
+                str(row["record_key"]): datetime.fromisoformat(str(row["available_at"]))
+                for row in batch
+            }
+            result = cast(
+                CursorResult,
+                self.session.execute(
+                    update(Record)
+                    .where(Record.dataset_key == dataset_key, or_(*conditions))
+                    .values(
+                        payload_json=case(
+                            payloads, value=Record.record_key, else_=Record.payload_json
+                        ),
+                        available_at=case(
+                            availability, value=Record.record_key, else_=Record.available_at
+                        ),
+                    )
+                ),
+            )
+            if result.rowcount != len(batch):
+                self.session.rollback()
+                return None
+            self.session.commit()
+        return rows
+
     def has_records(self, dataset: str):
         return (
             self.session.scalar(
@@ -1333,6 +1402,8 @@ class SqlAlchemyMarketDataStore:
             "category",
             "item_name",
             "record_date",
+            "fetched_at",
+            "availability_basis",
         )
         fields = {
             name: func.nullif(

@@ -87,6 +87,7 @@ def save_financial_rows(store, dataset, rows, source, fetched, *, existing_versi
     )
     all_incoming = []
     candidate_parents = []
+    pending_corrections = []
     for symbol, rows in grouped.items():
         existing = versions.get(symbol, [])
         known = {str(row["record_key"]): row for row in existing}
@@ -162,12 +163,18 @@ def save_financial_rows(store, dataset, rows, source, fetched, *, existing_versi
                         "available_at": available.isoformat(),
                         "publication_time_known": bool(publication),
                         "availability_basis": basis,
+                        "pit_time_correction": {
+                            "previous_available_at": previous_record["available_at"],
+                            "previous_availability_basis": previous_record.get(
+                                "availability_basis"
+                            ),
+                            "previous_fetched_at": previous_record.get("fetched_at"),
+                            "corrected_at": fetched.isoformat(),
+                        },
                     }
-                    corrected = store.correct_record_availability(
-                        dataset, corrected, previous_available
+                    pending_corrections.append(
+                        {**corrected, "previous_available_at": previous_available.isoformat()}
                     )
-                    if not corrected:
-                        raise ValueError("PIT 记录并发变化，保留修订证据并在下次重试")
                     saved += 1
                     known[digest] = corrected
                     candidate_parents.append(corrected)
@@ -202,6 +209,22 @@ def save_financial_rows(store, dataset, rows, source, fetched, *, existing_versi
         all_incoming.extend(incoming)
         candidate_parents.extend(incoming)
         saved += len(incoming)
+    if pending_corrections:
+        if hasattr(store, "correct_record_availabilities"):
+            corrected_rows = store.correct_record_availabilities(dataset, pending_corrections)
+            if corrected_rows is None:
+                raise ValueError("PIT 记录并发变化，保留修订证据并在下次重试")
+        else:
+            corrected_rows = [
+                store.correct_record_availability(
+                    dataset,
+                    {key: value for key, value in row.items() if key != "previous_available_at"},
+                    datetime.fromisoformat(row["previous_available_at"]),
+                )
+                for row in pending_corrections
+            ]
+            if any(row is None for row in corrected_rows):
+                raise ValueError("PIT 记录并发变化，保留修订证据并在下次重试")
     store.upsert_records(dataset, all_incoming, count_overwritten=False)
     if dataset == "dividend-plans" and candidate_parents:
         from easy_quant.application.services.corporate_actions import dividend_candidates

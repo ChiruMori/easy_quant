@@ -106,3 +106,76 @@ def test_bulk_financial_insert_is_batched_and_duplicate_versions_are_immutable()
     sql = str(statements[0][0].compile(dialect=mysql.dialect()))
     assert "ON DUPLICATE KEY UPDATE record_key" in sql
     assert "payload_json = VALUES" not in sql
+
+
+def test_pit_time_corrections_update_records_in_batches_without_per_record_reads():
+    statements = []
+    commits = []
+
+    class FakeSession:
+        def execute(self, statement):
+            statements.append(statement)
+            return SimpleNamespace(rowcount=min(100, 201 - (len(statements) - 1) * 100))
+
+        def commit(self):
+            commits.append(True)
+
+        def rollback(self):
+            raise AssertionError("complete correction batches must not roll back")
+
+    previous = "2026-12-17T00:00:00+00:00"
+    corrected = "2026-03-21T23:59:59+08:00"
+    rows = [
+        {
+            "record_key": str(index),
+            "previous_available_at": previous,
+            "available_at": corrected,
+            "fetched_at": "2026-12-18T00:00:00+00:00",
+            "pit_time_correction": {
+                "previous_available_at": previous,
+                "previous_availability_basis": "observed",
+                "previous_fetched_at": previous,
+                "corrected_at": "2026-12-18T00:00:00+00:00",
+            },
+        }
+        for index in range(201)
+    ]
+
+    store = SqlAlchemyMarketDataStore(cast(Session, FakeSession()))
+    assert store.correct_record_availabilities("income-statements", rows) == rows
+    assert len(statements) == len(commits) == 3
+    assert [len(statement.compile(dialect=mysql.dialect()).params) for statement in statements] == [
+        601,
+        601,
+        7,
+    ]
+    assert all("CASE market_records.record_key" in str(statement) for statement in statements)
+
+
+def test_pit_time_correction_batch_rejects_a_concurrent_timestamp_change():
+    class FakeSession:
+        def execute(self, statement):
+            return SimpleNamespace(rowcount=0)
+
+        def commit(self):
+            raise AssertionError("stale correction must not commit")
+
+        def rollback(self):
+            self.rolled_back = True
+
+    session = FakeSession()
+    store = SqlAlchemyMarketDataStore(cast(Session, session))
+    result = store.correct_record_availabilities(
+        "income-statements",
+        [
+            {
+                "record_key": "stale",
+                "previous_available_at": "2026-12-17T00:00:00+00:00",
+                "available_at": "2026-03-21T23:59:59+08:00",
+                "fetched_at": "2026-12-18T00:00:00+00:00",
+                "pit_time_correction": {"previous_available_at": "2026-12-17T00:00:00+00:00"},
+            }
+        ],
+    )
+    assert result is None
+    assert session.rolled_back
