@@ -1344,10 +1344,17 @@ class SqlAlchemyMarketDataStore:
         fields["report_period"] = Record.report_period.label("report_period")
         result = {}
         for offset in range(0, len(symbols), 100):
-            statement = select(
-                Record.symbol, Record.record_key, Record.available_at, *fields.values()
-            ).where(
-                Record.dataset_key == dataset_key, Record.symbol.in_(symbols[offset : offset + 100])
+            statement = (
+                select(Record.symbol, Record.record_key, Record.available_at, *fields.values())
+                .where(
+                    Record.dataset_key == dataset_key,
+                    Record.symbol.in_(symbols[offset : offset + 100]),
+                )
+                .with_hint(
+                    Record,
+                    "FORCE INDEX (ix_market_records_symbol_dataset_at)",
+                    dialect_name="mysql",
+                )
             )
             if periods is not None:
                 statement = statement.where(Record.report_period.in_(periods))

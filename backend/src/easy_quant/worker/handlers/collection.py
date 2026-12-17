@@ -24,7 +24,7 @@ SECURITY_STATUS_CHECKPOINT_VERSION = 2
 HISTORICAL_DATA_START = date(1990, 1, 1)
 
 
-def units(day, *, full_history=False):
+def units(day, *, full_history=False, incremental=False):
     first_year = HISTORICAL_DATA_START.year if full_history else day.year - 5
     periods = [
         date(year, month, end).isoformat()
@@ -33,6 +33,9 @@ def units(day, *, full_history=False):
         if date(year, month, end) < day
     ]
     periods.reverse()
+    if incremental and not full_history:
+        # 日常采集只核验最近四个报告期。更早数据由显式全历史回补维护。
+        periods = periods[:4]
     result = [{"dataset": key, "period": ""} for key in ("trading-calendar", "securities")]
     # 最新一期先覆盖全部股票，再补历史。股东与分红同样按报告期批量。
     for index, period in enumerate(periods):
@@ -123,6 +126,26 @@ def collect(container, job, enabled_sources):
     full_history = (
         job.job_type == "market-data-history-backfill" or job.payload.get("full_history") is True
     )
+    incremental_plan_version = state.get("incremental_plan_version")
+    if not full_history and incremental_plan_version != 1:
+        previous_work = units(day)
+        fast_work = units(day, incremental=True)
+        fast_indexes = {
+            (unit["dataset"], unit["period"]): index for index, unit in enumerate(fast_work)
+        }
+        current_unit = state["unit"]
+        next_unit = next(
+            (
+                (previous_work[index]["dataset"], previous_work[index]["period"])
+                for index in range(current_unit, len(previous_work))
+                if (previous_work[index]["dataset"], previous_work[index]["period"]) in fast_indexes
+            ),
+            None,
+        )
+        state["unit"] = fast_indexes[next_unit] if next_unit is not None else len(fast_work)
+        state["page"] = 1
+        state["last_symbol"] = ""
+        state["incremental_plan_version"] = 1
     plan_version = state.get("full_history_plan_version")
     if full_history and plan_version != 6:
         if plan_version is None:
@@ -216,7 +239,7 @@ def collect(container, job, enabled_sources):
         else:
             raise ValueError("全历史回补游标版本不受支持，保留任务数据等待迁移")
         state["full_history_plan_version"] = 6
-    work = units(day, full_history=full_history)
+    work = units(day, full_history=full_history, incremental=not full_history)
     if state["unit"] >= len(work):
         result = summary(state, work, "采集范围处理完成")
         if state["failed"]:

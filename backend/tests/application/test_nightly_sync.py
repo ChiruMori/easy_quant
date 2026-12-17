@@ -234,21 +234,48 @@ def test_old_completed_financial_reports_skip_before_ninety_day_refresh():
     handler = registry.get(job.job_type)
     handler(job)
     work = units(date(2026, 9, 28))
-    index = next(
-        i
-        for i, unit in enumerate(work)
-        if unit == {"dataset": "balance-sheets", "period": "2024-12-31"}
-    )
-    job.payload["collection"]["unit"] = index
+    fast_work = units(date(2026, 9, 28), incremental=True)
+    assert {"dataset": "balance-sheets", "period": "2024-12-31"} not in fast_work
     checkpoint = {
         "completed_at": (container.authentication.clock.now() - timedelta(days=89)).isoformat()
     }
     checkpoint_key = "balance-sheets:2024-12-31:pit-v7"
     container.collection_checkpoints[checkpoint_key] = checkpoint.copy()
+    job.payload["collection"]["unit"] = len(work) - 1
     handler(job)
-    assert job.payload["collection"]["unit"] == index + 1
+    assert not any(dataset == "balance-sheets" for dataset, _ in calls)
     assert container.collection_checkpoints[checkpoint_key] == checkpoint
-    assert len(calls) == 1
+
+
+def test_incremental_plan_only_contains_the_four_latest_report_periods():
+    day = date(2026, 9, 28)
+    complete = units(day)
+    incremental = units(day, incremental=True)
+    report_periods = sorted({unit["period"] for unit in incremental if unit["period"]})
+
+    assert len(report_periods) == 4
+    assert report_periods == ["2025-09-30", "2025-12-31", "2026-03-31", "2026-06-30"]
+    assert len(incremental) < len(complete)
+    assert {"dataset": "security-status-history", "period": ""} in incremental
+
+
+def test_legacy_nightly_cursor_moves_to_the_next_unit_in_the_bounded_plan():
+    container, _, registry, job = setup_collection()
+    handler = registry.get(job.job_type)
+    handler(job)
+    legacy_work = units(date(2026, 9, 28))
+    fast_work = units(date(2026, 9, 28), incremental=True)
+    legacy_cursor = legacy_work.index({"dataset": "balance-sheets", "period": "2025-03-31"})
+    next_fast_unit = fast_work.index({"dataset": "trading-status", "period": ""})
+
+    job.payload["collection"].update(unit=legacy_cursor, page=4)
+    job.payload["collection"].pop("incremental_plan_version")
+    handler(job)
+
+    state = job.payload["collection"]
+    assert state["incremental_plan_version"] == 1
+    assert state["unit"] == next_fast_unit + 1
+    assert state["page"] == 1
 
 
 def test_retired_daily_slot_skips_old_cursor_without_network_or_gap_scan():
@@ -257,7 +284,9 @@ def test_retired_daily_slot_skips_old_cursor_without_network_or_gap_scan():
     handler(job)
     state = job.payload["collection"]
     index = next(
-        i for i, unit in enumerate(units(date(2026, 9, 28))) if unit["dataset"] == "daily-bars"
+        i
+        for i, unit in enumerate(units(date(2026, 9, 28), incremental=True))
+        if unit["dataset"] == "daily-bars"
     )
     state.update(unit=index, last_symbol="000008", retries=2)
 
@@ -339,7 +368,7 @@ def test_failed_unit_backs_off_three_times_then_other_datasets_continue():
     handler(job)
     state = job.payload["collection"]
     assert state["unit"] == 1 and len(state["failed"]) == 1
-    state["unit"] = len(units(date(2026, 9, 28)))
+    state["unit"] = len(units(date(2026, 9, 28), incremental=True))
     with pytest.raises(AcquisitionFailed):
         handler(job)
     assert not container.jobs.list_all()
@@ -372,7 +401,7 @@ def test_old_daily_failures_are_retired_but_financial_failures_remain():
         {"dataset": "income-statements"},
     ]
     state["failed_count"] = 2
-    state["unit"] = len(units(date(2026, 9, 28)))
+    state["unit"] = len(units(date(2026, 9, 28), incremental=True))
     with pytest.raises(AcquisitionFailed):
         handler(job)
     assert state["failed"] == [{"dataset": "income-statements"}]
@@ -409,7 +438,9 @@ def test_cross_day_collection_does_not_discard_current_snapshot_as_future_data()
     handler(job)
     state = job.payload["collection"]
     state["unit"] = next(
-        i for i, unit in enumerate(units(date(2026, 9, 28))) if unit["dataset"] == "market-values"
+        i
+        for i, unit in enumerate(units(date(2026, 9, 28), incremental=True))
+        if unit["dataset"] == "market-values"
     )
     clock = cast(FixedClock, container.authentication.clock)
     clock.advance(timedelta(days=2))
@@ -423,7 +454,7 @@ def test_business_upgrade_resets_legacy_stock_cursor_then_resumes_pages_without_
     handler = registry.get(job.job_type)
     handler(job)
     state = job.payload["collection"]
-    work = units(date(2026, 9, 28))
+    work = units(date(2026, 9, 28), incremental=True)
     index = next(i for i, unit in enumerate(work) if unit["dataset"] == "business-compositions")
     state.update(unit=index, last_symbol="000025", retries=2)
     seen = []
@@ -468,7 +499,7 @@ def test_business_upgrade_resets_legacy_stock_cursor_then_resumes_pages_without_
 
 @pytest.mark.parametrize(
     ("period", "age", "should_fetch"),
-    [("2024-12-31", 29, False), ("2026-06-30", 29, False), ("2026-06-30", 31, True)],
+    [("2025-09-30", 29, False), ("2026-06-30", 29, False), ("2026-06-30", 31, True)],
 )
 def test_business_refresh_uses_period_checkpoints_and_thirty_day_recent_ttl(
     period, age, should_fetch
@@ -477,7 +508,7 @@ def test_business_refresh_uses_period_checkpoints_and_thirty_day_recent_ttl(
     handler = registry.get(job.job_type)
     handler(job)
     state = job.payload["collection"]
-    state["unit"] = units(date(2026, 9, 28)).index(
+    state["unit"] = units(date(2026, 9, 28), incremental=True).index(
         {"dataset": "business-compositions", "period": period}
     )
     container.collection_checkpoints[f"business-compositions:{period}:pit-v7"] = {
@@ -503,9 +534,11 @@ def test_financial_historical_checkpoint_refreshes_quarterly(age, should_fetch):
     handler = registry.get(job.job_type)
     handler(job)
     state = job.payload["collection"]
-    period = "2024-12-31"
+    period = "2025-12-31"
     dataset = "financial-indicators"
-    state["unit"] = units(date(2026, 9, 28)).index({"dataset": dataset, "period": period})
+    state["unit"] = units(date(2026, 9, 28), incremental=True).index(
+        {"dataset": dataset, "period": period}
+    )
     container.collection_checkpoints[f"{dataset}:{period}:pit-v7"] = {
         "completed_at": (container.authentication.clock.now() - timedelta(days=age)).isoformat()
     }
@@ -526,7 +559,7 @@ def test_failed_business_page_does_not_checkpoint_and_continues_other_report_per
     handler = registry.get(job.job_type)
     handler(job)
     state = job.payload["collection"]
-    work = units(date(2026, 9, 28))
+    work = units(date(2026, 9, 28), incremental=True)
     index = next(i for i, unit in enumerate(work) if unit["dataset"] == "business-compositions")
     state["unit"] = index
 

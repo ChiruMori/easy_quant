@@ -161,7 +161,9 @@ def test_retired_daily_scope_skips_entire_universe_without_rescanning_or_waiting
     handler(job)
     state = job.payload["collection"]
     state["unit"] = next(
-        i for i, unit in enumerate(units(date(2026, 9, 28))) if unit["dataset"] == "daily-bars"
+        i
+        for i, unit in enumerate(units(date(2026, 9, 28), incremental=True))
+        if unit["dataset"] == "daily-bars"
     )
     now = container.authentication.clock.now()
     container.market_data.upsert_instruments([{"symbol": f"{i:06d}"} for i in range(250)])
@@ -179,7 +181,7 @@ def test_retired_daily_scope_skips_entire_universe_without_rescanning_or_waiting
     result = handler(job)
     assert isinstance(result, JobContinuation) and result.resume_at == now
     assert state["last_symbol"] == ""
-    assert units(date(2026, 9, 28))[state["unit"]]["dataset"] == "market-values"
+    assert units(date(2026, 9, 28), incremental=True)[state["unit"]]["dataset"] == "market-values"
     assert len(calls) == 1
     handler(job)
     assert calls[-1][0] == "market-values"

@@ -71,15 +71,19 @@ def sync_financial(
     return result
 
 
-def save_financial_rows(store, dataset, rows, source, fetched):
+def save_financial_rows(store, dataset, rows, source, fetched, *, existing_versions=None):
     saved = unchanged = 0
     grouped = {}
     for row in rows:
         grouped.setdefault(row["symbol"], []).append(row)
-    versions = store.list_record_versions(
-        dataset,
-        list(grouped),
-        periods=sorted({str(row.get("report_period") or "") for row in rows}),
+    versions = (
+        existing_versions
+        if existing_versions is not None
+        else store.list_record_versions(
+            dataset,
+            list(grouped),
+            periods=sorted({str(row.get("report_period") or "") for row in rows}),
+        )
     )
     all_incoming = []
     candidate_parents = []
