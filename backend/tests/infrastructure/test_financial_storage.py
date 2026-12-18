@@ -108,14 +108,40 @@ def test_bulk_financial_insert_is_batched_and_duplicate_versions_are_immutable()
     assert "payload_json = VALUES" not in sql
 
 
-def test_pit_time_corrections_update_records_in_batches_without_per_record_reads():
+def test_business_composition_insert_uses_three_row_database_batches():
+    statements = []
+
+    class FakeSession:
+        def scalar(self, statement):
+            return 0
+
+        def execute(self, statement, rows):
+            statements.append((statement, rows))
+
+        def commit(self):
+            pass
+
+    store = SqlAlchemyMarketDataStore(cast(Session, FakeSession()))
+    rows = [
+        {
+            "record_key": str(index),
+            "symbol": f"{index:06d}",
+            "available_at": "2026-09-29T00:00:00+00:00",
+        }
+        for index in range(10)
+    ]
+    store.upsert_records("business-compositions", rows)
+    assert [len(batch) for _, batch in statements] == [3, 3, 3, 1]
+
+
+def test_pit_time_corrections_use_conditional_updates_and_batched_commits():
     statements = []
     commits = []
 
     class FakeSession:
         def execute(self, statement):
             statements.append(statement)
-            return SimpleNamespace(rowcount=min(100, 201 - (len(statements) - 1) * 100))
+            return SimpleNamespace(rowcount=1)
 
         def commit(self):
             commits.append(True)
@@ -138,18 +164,17 @@ def test_pit_time_corrections_update_records_in_batches_without_per_record_reads
                 "corrected_at": "2026-12-18T00:00:00+00:00",
             },
         }
-        for index in range(201)
+        for index in range(101)
     ]
 
     store = SqlAlchemyMarketDataStore(cast(Session, FakeSession()))
     assert store.correct_record_availabilities("income-statements", rows) == rows
-    assert len(statements) == len(commits) == 3
-    assert [len(statement.compile(dialect=mysql.dialect()).params) for statement in statements] == [
-        601,
-        601,
-        7,
-    ]
-    assert all("CASE market_records.record_key" in str(statement) for statement in statements)
+    assert len(statements) == 101
+    assert len(commits) == 3
+    assert all(
+        len(statement.compile(dialect=mysql.dialect()).params) == 5 for statement in statements
+    )
+    assert all("CASE" not in str(statement) for statement in statements)
 
 
 def test_pit_time_correction_batch_rejects_a_concurrent_timestamp_change():

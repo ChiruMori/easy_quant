@@ -13,7 +13,6 @@ from typing import Any, cast
 
 from sqlalchemy import (
     Table,
-    and_,
     case,
     delete,
     func,
@@ -1217,8 +1216,11 @@ class SqlAlchemyMarketDataStore:
                     ) >= datetime.fromisoformat(prior["available_at"]):
                         latest[row["symbol"]] = row
             rows = changed
-        for offset in range(0, len(rows), 500):
-            batch = rows[offset : offset + 500]
+        # 新主营记录的多值 INSERT 在共享 MariaDB 上触发磁盘临时表耗尽。
+        # 实测三条可写入，四条及以上失败，因此限制每次 executemany 的行数。
+        batch_size = 3 if dataset_key == "business-compositions" else 500
+        for offset in range(0, len(rows), batch_size):
+            batch = rows[offset : offset + batch_size]
             keys = [str(item["record_key"]) for item in batch]
             if count_overwritten:
                 overwritten += int(
@@ -1299,44 +1301,33 @@ class SqlAlchemyMarketDataStore:
 
     def correct_record_availabilities(self, dataset_key, rows):
         Record = JsonMarketRecordModel
-        for offset in range(0, len(rows), 100):
-            batch = rows[offset : offset + 100]
-            expected = {str(row["record_key"]): row["previous_available_at"] for row in batch}
-            conditions = [
-                and_(
-                    Record.record_key == record_key,
-                    Record.available_at == datetime.fromisoformat(previous_available),
+        transaction_size = 50
+        for offset in range(0, len(rows), transaction_size):
+            batch = rows[offset : offset + transaction_size]
+            for row in batch:
+                record_key = str(row["record_key"])
+                corrected = {
+                    key: value for key, value in row.items() if key != "previous_available_at"
+                }
+                result = cast(
+                    Any,
+                    self.session.execute(
+                        update(Record)
+                        .where(
+                            Record.dataset_key == dataset_key,
+                            Record.record_key == record_key,
+                            Record.available_at
+                            == datetime.fromisoformat(str(row["previous_available_at"])),
+                        )
+                        .values(
+                            payload_json=encode_record(corrected),
+                            available_at=datetime.fromisoformat(str(row["available_at"])),
+                        )
+                    ),
                 )
-                for record_key, previous_available in expected.items()
-            ]
-            payloads = {
-                str(row["record_key"]): encode_record(
-                    {key: value for key, value in row.items() if key != "previous_available_at"}
-                )
-                for row in batch
-            }
-            availability = {
-                str(row["record_key"]): datetime.fromisoformat(str(row["available_at"]))
-                for row in batch
-            }
-            result = cast(
-                CursorResult,
-                self.session.execute(
-                    update(Record)
-                    .where(Record.dataset_key == dataset_key, or_(*conditions))
-                    .values(
-                        payload_json=case(
-                            payloads, value=Record.record_key, else_=Record.payload_json
-                        ),
-                        available_at=case(
-                            availability, value=Record.record_key, else_=Record.available_at
-                        ),
-                    )
-                ),
-            )
-            if result.rowcount != len(batch):
-                self.session.rollback()
-                return None
+                if result.rowcount != 1:
+                    self.session.rollback()
+                    return None
             self.session.commit()
         return rows
 
