@@ -237,6 +237,10 @@ def save_financial_rows(store, dataset, rows, source, fetched, *, existing_versi
 
 def _same_financial_values(previous, incoming):
     """允许给既有同值快照补上刚识别出的来源时间，不回填发生过内容变化的版本。"""
+    return _financial_value_identity(previous) == _financial_value_identity(incoming)
+
+
+def _financial_value_identity(row):
     metadata = {
         "source",
         "published_at",
@@ -250,16 +254,19 @@ def _same_financial_values(previous, incoming):
         "time_warning",
         "record_key",
     }
-    left = {key: value for key, value in previous.items() if key not in metadata | {"raw_fields"}}
-    right = {key: value for key, value in incoming.items() if key not in metadata | {"raw_fields"}}
-    left_fields = dict(previous.get("raw_fields") or {})
-    right_fields = dict(incoming.get("raw_fields") or {})
+    fields = dict(row.get("raw_fields") or {})
     source_time_fields = {
         key
-        for key in set(left_fields) | set(right_fields)
+        for key in fields
         if any(token in key.upper() for token in ("DATE", "TIME", "UPDATE", "NOTICE", "PUBLISH"))
     }
-    for fields in (left_fields, right_fields):
-        for key in source_time_fields:
-            fields.pop(key, None)
-    return left == right and left_fields == right_fields
+    for key in source_time_fields:
+        fields.pop(key, None)
+    values = {key: value for key, value in row.items() if key not in metadata | {"raw_fields"}}
+    return json.dumps(
+        [values, fields],
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+    )
