@@ -163,6 +163,32 @@ def test_same_digest_financial_row_repairs_an_existing_observed_timestamp():
     assert repaired["pit_time_correction"]["previous_availability_basis"] == "observed"
 
 
+def test_identical_legacy_financial_values_ignore_record_key_when_backfilling_pit_time():
+    store = InMemoryMarketDataStore({}, {}, set())
+    service = MarketDataSyncService({"financial-indicators": Feed([report()])}, store)
+    service.sync("financial-indicators", symbols=["000001"], end_day=date(2026, 9, 30))
+
+    original = store.list_records("financial-indicators")[0]
+    store.market_records.pop(("financial-indicators", original["record_key"]))
+    legacy = {
+        **original,
+        "record_key": "legacy-observation-key",
+        "available_at": Feed.now.isoformat(),
+        "availability_basis": "observed",
+    }
+    store.market_records[("financial-indicators", legacy["record_key"])] = legacy
+
+    service.sync("financial-indicators", symbols=["000001"], end_day=date(2026, 9, 30))
+
+    repaired = next(
+        row
+        for row in store.list_records("financial-indicators")
+        if row["record_key"] != "legacy-observation-key"
+    )
+    assert repaired["available_at"] == "2026-03-21T23:59:59+08:00"
+    assert repaired["availability_basis"] == "source_revision"
+
+
 def test_unrepaired_pit_timestamp_is_not_silently_reported_as_success():
     store = InMemoryMarketDataStore({}, {}, set())
     service = MarketDataSyncService({"financial-indicators": Feed([report()])}, store)

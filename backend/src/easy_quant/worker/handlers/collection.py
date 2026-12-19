@@ -19,7 +19,7 @@ from easy_quant.domain.market_data.indices import is_index
 from easy_quant.infrastructure.persistence.recovery import storage_failure
 
 logger = logging.getLogger(__name__)
-FINANCIAL_PIT_CHECKPOINT_VERSION = 9
+FINANCIAL_PIT_CHECKPOINT_VERSION = 11
 SECURITY_STATUS_CHECKPOINT_VERSION = 2
 HISTORICAL_DATA_START = date(1990, 1, 1)
 
@@ -255,14 +255,14 @@ def collect(container, job, enabled_sources):
         )
         if requested_start:
             status_start = date.fromisoformat(str(requested_start))
-        elif full_history:
-            status_start = HISTORICAL_DATA_START
         elif previous_status_checkpoint:
             status_start = max(
                 date(1990, 1, 1),
                 date.fromisoformat(previous_status_checkpoint["completed_through"])
                 - timedelta(days=7),
             )
+        elif full_history:
+            status_start = HISTORICAL_DATA_START
         else:
             status_start = date(2025, 1, 1)
         state["security_status_start_day"] = status_start.isoformat()
@@ -304,10 +304,12 @@ def collect(container, job, enabled_sources):
         if dataset == "daily-bars"
         else now - datetime.fromisoformat(previous["completed_at"]) < ttl
     )
-    if dataset == "security-status-history" and (
-        job.payload.get("security_status_start_day") or full_history
-    ):
+    if dataset == "security-status-history" and job.payload.get("security_status_start_day"):
         fresh = False
+    if dataset == "security-status-history" and full_history and previous:
+        completed_through = previous.get("completed_through")
+        if not completed_through or date.fromisoformat(completed_through) < day:
+            fresh = False
     done = False
     symbol = ""
     sources = None
@@ -321,7 +323,10 @@ def collect(container, job, enabled_sources):
             else enabled_sources(dataset)
         )
         if sources == set() or (
-            fresh and not full_history and state["page"] == 1 and not state["last_symbol"]
+            fresh
+            and (not full_history or dataset == "security-status-history")
+            and state["page"] == 1
+            and not state["last_symbol"]
         ):
             done = True
         elif dataset in FINANCIAL_DATASETS:

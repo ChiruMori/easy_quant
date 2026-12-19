@@ -238,6 +238,7 @@ def save_financial_rows(store, dataset, rows, source, fetched, *, existing_versi
 def _same_financial_values(previous, incoming):
     """允许给既有同值快照补上刚识别出的来源时间，不回填发生过内容变化的版本。"""
     metadata = {
+        "source",
         "published_at",
         "source_updated_at",
         "fetched_at",
@@ -247,6 +248,7 @@ def _same_financial_values(previous, incoming):
         "plan_announced_at",
         "implementation_announced_at",
         "time_warning",
+        "record_key",
     }
     left = {key: value for key, value in previous.items() if key not in metadata | {"raw_fields"}}
     right = {key: value for key, value in incoming.items() if key not in metadata | {"raw_fields"}}

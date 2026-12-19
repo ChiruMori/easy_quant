@@ -195,7 +195,7 @@ def test_skipping_fresh_history_does_not_extend_refresh_deadline():
     handler(job)
     handler(job)
     state = job.payload["collection"]
-    key = "balance-sheets:2026-06-30:pit-v9"
+    key = "balance-sheets:2026-06-30:pit-v11"
     previous = {
         "completed_at": (container.authentication.clock.now() - timedelta(hours=1)).isoformat()
     }
