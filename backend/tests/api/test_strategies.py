@@ -71,7 +71,7 @@ def test_create_and_run_strategy_api_uses_worker_job() -> None:
     queued = client.post(
         f"/api/v1/strategies/{strategy['id']}/run",
         headers=headers,
-        json={"trading_day": "2026-09-29", "parameters": {}},
+        json={"trading_day": "2026-09-29", "parameters": {}, "allow_mock": False},
     )
     assert queued.status_code == 202
     assert queued.get_json()["data"]["status"] == "queued"
@@ -124,7 +124,11 @@ def test_sample_moving_average_bounds_signals_by_expected_holdings_through_worke
     queued = client.post(
         f"/api/v1/strategies/{strategy['id']}/run",
         headers=headers,
-        json={"trading_day": "2026-09-28", "parameters": {"ratio": "1", "expected_holdings": 10}},
+        json={
+            "trading_day": "2026-09-28",
+            "parameters": {"ratio": "1", "expected_holdings": 10},
+            "allow_mock": False,
+        },
     )
     assert queued.status_code == 202
     _run_worker_once(container)
@@ -144,7 +148,7 @@ def test_built_in_template_failure_is_recorded_on_job() -> None:
     response = client.post(
         f"/api/v1/strategies/{strategy['id']}/run",
         headers=headers,
-        json={"trading_day": "2026-09-29", "parameters": {"quantity": 100}},
+        json={"trading_day": "2026-09-29", "parameters": {"quantity": 100}, "allow_mock": False},
     )
     assert response.status_code == 202
     _run_worker_once(container)
@@ -190,10 +194,53 @@ def test_quick_test_excludes_bars_not_yet_available_at_decision_time() -> None:
     client.post(
         f"/api/v1/strategies/{strategy['id']}/run",
         headers=headers,
-        json={"trading_day": "2026-09-29", "parameters": {}},
+        json={"trading_day": "2026-09-29", "parameters": {}, "allow_mock": False},
     )
     _run_worker_once(container)
     run = client.get(f"/api/v1/strategies/{strategy['id']}/runs").get_json()["data"][0]
     assert run["status"] == "succeeded"
     assert run["phase_results"][0]["stdout"] == "0\n"
     assert run["phase_results"][2]["stdout"] == "1\n"
+
+
+def test_quick_test_mock_uses_deterministic_history_without_market_storage() -> None:
+    client, container, headers = _client_and_container()
+    source = (
+        "HISTORY_TRADING_DAYS = 80\n"
+        "def before_market(context, parameters):\n"
+        " print(len(context.library('market.daily-bars', symbol='000001')))\n return []\n"
+        "def on_market(context, parameters):\n return []\n"
+        "def after_market(context, parameters):\n return []"
+    )
+    strategy = _create_strategy(client, headers, source)
+    queued = client.post(
+        f"/api/v1/strategies/{strategy['id']}/run",
+        headers=headers,
+        json={"trading_day": "2026-09-29", "parameters": {}, "allow_mock": True},
+    )
+    assert queued.status_code == 202
+    for method in (
+        "list_trading_days",
+        "list_runtime_bars",
+        "list_records",
+        "list_instruments",
+    ):
+        patcher = patch.object(
+            container.market_data,
+            method,
+            side_effect=AssertionError(f"Mock mode accessed real {method}"),
+        )
+        patcher.start()
+    try:
+        _run_worker_once(container)
+    finally:
+        patch.stopall()
+
+    run = client.get(f"/api/v1/strategies/{strategy['id']}/runs").get_json()["data"][0]
+    assert run["status"] == "succeeded", (run.get("error"), run.get("phase_results"))
+    assert run["phase_results"][0]["stdout"] == "80\n"
+    assert run["mock_usage"][0]["datasets"] == [
+        "corporate-actions",
+        "daily-bars",
+        "security-status",
+    ]

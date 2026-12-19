@@ -84,6 +84,7 @@ def after_market(c,p):
                 "owner_id": "u",
                 "trading_day": "2026-09-21",
                 "initial_cash": "1000",
+                "allow_mock": False,
             },
         ),
     )

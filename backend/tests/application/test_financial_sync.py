@@ -1,5 +1,6 @@
 import json
 from datetime import UTC, date, datetime, timedelta
+from typing import cast
 
 import pytest
 
@@ -47,6 +48,23 @@ def report(period="2025-12-31", **changes):
             **changes,
         },
     )
+
+
+def test_financial_announcement_date_takes_precedence_over_late_vendor_ingestion_time():
+    row = normalize_financial(
+        "income-statements",
+        "000001",
+        {
+            "REPORT_DATE": "1995-12-31",
+            "NOTICE_DATE": "1996-02-09",
+            "UPDATE_DATE": "1996-02-09",
+            "EITIME": "2019-04-29 11:10:36",
+            "PARENT_NETPROFIT": "435129069.51",
+        },
+    )
+
+    assert row["published_at"] == "1996-02-09T23:59:59+08:00"
+    assert row["source_updated_at"] == "1996-02-09T23:59:59+08:00"
 
 
 class Feed:
@@ -121,6 +139,168 @@ def test_early_report_date_is_retained_but_not_visible_before_observation():
     assert saved["available_at"] == feed.now.isoformat()
     assert saved["availability_basis"] == "observed"
     assert saved["published_at"].startswith("2025-11-01")
+
+
+def test_same_digest_financial_row_repairs_an_existing_observed_timestamp():
+    store = InMemoryMarketDataStore({}, {}, set())
+    service = MarketDataSyncService({"financial-indicators": Feed([report()])}, store)
+    service.sync("financial-indicators", symbols=["000001"], end_day=date(2026, 9, 30))
+
+    original = store.list_records("financial-indicators")[0]
+    record_key = ("financial-indicators", original["record_key"])
+    store.market_records[record_key] = {
+        **original,
+        "available_at": Feed.now.isoformat(),
+        "availability_basis": "observed",
+    }
+
+    result = service.sync("financial-indicators", symbols=["000001"], end_day=date(2026, 9, 30))
+
+    repaired = store.list_records("financial-indicators")[0]
+    assert result["record_count"] == 1
+    assert repaired["available_at"] == "2026-03-21T23:59:59+08:00"
+    assert repaired["availability_basis"] == "source_revision"
+    assert repaired["pit_time_correction"]["previous_availability_basis"] == "observed"
+
+
+def test_identical_legacy_financial_values_ignore_record_key_when_backfilling_pit_time():
+    store = InMemoryMarketDataStore({}, {}, set())
+    service = MarketDataSyncService({"financial-indicators": Feed([report()])}, store)
+    service.sync("financial-indicators", symbols=["000001"], end_day=date(2026, 9, 30))
+
+    original = store.list_records("financial-indicators")[0]
+    store.market_records.pop(("financial-indicators", original["record_key"]))
+    legacy = {
+        **original,
+        "record_key": "legacy-observation-key",
+        "available_at": Feed.now.isoformat(),
+        "availability_basis": "observed",
+    }
+    store.market_records[("financial-indicators", legacy["record_key"])] = legacy
+
+    service.sync("financial-indicators", symbols=["000001"], end_day=date(2026, 9, 30))
+
+    repaired = next(
+        row
+        for row in store.list_records("financial-indicators")
+        if row["record_key"] != "legacy-observation-key"
+    )
+    assert repaired["available_at"] == "2026-03-21T23:59:59+08:00"
+    assert repaired["availability_basis"] == "source_revision"
+
+
+def test_unrepaired_pit_timestamp_is_not_silently_reported_as_success():
+    store = InMemoryMarketDataStore({}, {}, set())
+    service = MarketDataSyncService({"financial-indicators": Feed([report()])}, store)
+    service.sync("financial-indicators", symbols=["000001"], end_day=date(2026, 9, 30))
+    row = store.list_records("financial-indicators")[0]
+    store.market_records[("financial-indicators", row["record_key"])] = {
+        **row,
+        "available_at": Feed.now.isoformat(),
+        "availability_basis": "observed",
+    }
+    store.correct_record_availability = lambda dataset_key, row, previous_available_at: None
+
+    with pytest.raises(AcquisitionFailed, match="同步失败") as caught:
+        service.sync("financial-indicators", symbols=["000001"], end_day=date(2026, 9, 30))
+    failures = cast(list[dict[str, str]], caught.value.details["failed_symbols"])
+    assert "并发变化" in failures[0]["message"]
+
+
+def test_dividend_implementation_notice_is_pit_time_without_revision_timestamp():
+    store = InMemoryMarketDataStore({}, {}, set())
+
+    def dividend(cash="1.25"):
+        return normalize_financial(
+            "dividend-plans",
+            "000001",
+            {
+                "SECURITY_CODE": "000001",
+                "REPORT_DATE": "2024-12-31",
+                "PLAN_NOTICE_DATE": "2025-04-03",
+                "PUBLISH_DATE": "2025-04-03",
+                "NOTICE_DATE": "2025-06-20",
+                "EQUITY_RECORD_DATE": "2025-06-25",
+                "EX_DIVIDEND_DATE": "2025-06-26",
+                "PRETAX_BONUS_RMB": cash,
+            },
+        )
+
+    service = MarketDataSyncService({"dividend-plans": Feed([dividend()])}, store)
+    service.sync("dividend-plans", symbols=["000001"], end_day=date(2026, 9, 30))
+    first = store.list_records("dividend-plans")[0]
+    assert first["published_at"] == "2025-06-20T23:59:59+08:00"
+    assert first["available_at"] == first["published_at"]
+    assert first["availability_basis"] == "implementation_announcement"
+
+    planned = normalize_financial(
+        "dividend-plans",
+        "000001",
+        {
+            "SECURITY_CODE": "000001",
+            "REPORT_DATE": "2025-12-31",
+            "PLAN_NOTICE_DATE": "2026-03-20",
+            "PRETAX_BONUS_RMB": "1.50",
+        },
+    )
+    planned_service = MarketDataSyncService({"dividend-plans": Feed([planned])}, store)
+    planned_service.sync("dividend-plans", symbols=["000001"], end_day=date(2026, 9, 30))
+    plan_row = next(
+        row for row in store.list_records("dividend-plans") if row["report_period"] == "2025-12-31"
+    )
+    assert plan_row["availability_basis"] == "plan_announcement"
+    assert plan_row["available_at"] == "2026-03-20T23:59:59+08:00"
+
+    service = MarketDataSyncService({"dividend-plans": Feed([dividend("1.50")])}, store)
+    service.sync("dividend-plans", symbols=["000001"], end_day=date(2026, 9, 30))
+    revised = store.list_records("dividend-plans")[-1]
+    assert revised["availability_basis"] == "observed_revision"
+    assert revised["available_at"] == Feed.now.isoformat()
+
+
+def test_same_digest_dividend_repairs_an_existing_observed_timestamp_idempotently():
+    store = InMemoryMarketDataStore({}, {}, set())
+    row = normalize_financial(
+        "dividend-plans",
+        "000001",
+        {
+            "SECURITY_CODE": "000001",
+            "REPORT_DATE": "2024-12-31",
+            "PLAN_NOTICE_DATE": "2025-04-03",
+            "NOTICE_DATE": "2025-06-20",
+            "EQUITY_RECORD_DATE": "2025-06-25",
+            "EX_DIVIDEND_DATE": "2025-06-26",
+            "PRETAX_BONUS_RMB": "1.25",
+        },
+    )
+    service = MarketDataSyncService({"dividend-plans": Feed([row])}, store)
+    service.sync("dividend-plans", symbols=["000001"], end_day=date(2026, 9, 30))
+
+    original = store.list_records("dividend-plans")[0]
+    original_key = ("dividend-plans", original["record_key"])
+    store.market_records[original_key] = {
+        **original,
+        "available_at": Feed.now.isoformat(),
+        "availability_basis": "observed",
+    }
+
+    result = service.sync("dividend-plans", symbols=["000001"], end_day=date(2026, 9, 30))
+
+    repaired = store.list_records("dividend-plans")[0]
+    assert result["record_count"] == 1
+    assert repaired["record_key"] == original["record_key"]
+    assert repaired["available_at"] == "2025-06-20T23:59:59+08:00"
+    assert repaired["availability_basis"] == "implementation_announcement"
+    assert repaired["pit_time_correction"] == {
+        "previous_available_at": Feed.now.isoformat(),
+        "previous_availability_basis": "observed",
+        "previous_fetched_at": Feed.now.isoformat(),
+        "corrected_at": Feed.now.isoformat(),
+    }
+
+    repeated = service.sync("dividend-plans", symbols=["000001"], end_day=date(2026, 9, 30))
+    assert repeated["unchanged_count"] == 1
+    assert len(store.list_records("dividend-plans")) == 1
 
 
 def test_latest_revision_compares_instants_across_source_and_observed_timezones():

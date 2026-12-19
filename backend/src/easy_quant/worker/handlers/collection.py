@@ -1,10 +1,12 @@
 """一个任务逐页推进；游标随领取结果原子保存，不创建子任务。"""
 
 import logging
+from bisect import bisect_right
 from datetime import date, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from zoneinfo import ZoneInfo
 
+import httpx
 from sqlalchemy.exc import SQLAlchemyError
 
 from easy_quant.application.ports.jobs import JobContinuation
@@ -17,19 +19,28 @@ from easy_quant.domain.market_data.indices import is_index
 from easy_quant.infrastructure.persistence.recovery import storage_failure
 
 logger = logging.getLogger(__name__)
+FINANCIAL_PIT_CHECKPOINT_VERSION = 11
+SECURITY_STATUS_CHECKPOINT_VERSION = 2
+HISTORICAL_DATA_START = date(1990, 1, 1)
 
 
-def units(day):
+def units(day, *, full_history=False, incremental=False):
+    first_year = HISTORICAL_DATA_START.year if full_history else day.year - 5
     periods = [
         date(year, month, end).isoformat()
-        for year in range(day.year - 5, day.year + 1)
+        for year in range(first_year, day.year + 1)
         for month, end in ((3, 31), (6, 30), (9, 30), (12, 31))
         if date(year, month, end) < day
     ]
     periods.reverse()
+    if incremental and not full_history:
+        # 日常采集只核验最近四个报告期。更早数据由显式全历史回补维护。
+        periods = periods[:4]
     result = [{"dataset": key, "period": ""} for key in ("trading-calendar", "securities")]
     # 最新一期先覆盖全部股票，再补历史。股东与分红同样按报告期批量。
     for index, period in enumerate(periods):
+        if full_history:
+            continue
         for key in (
             "balance-sheets",
             "income-statements",
@@ -41,6 +52,27 @@ def units(day):
             result.append({"dataset": "company-profiles", "period": ""})
         for key in ("dividend-plans", "shareholder-counts"):
             result.append({"dataset": key, "period": period})
+    if full_history:
+        result.append({"dataset": "security-status-history", "period": ""})
+        for period in periods:
+            result.extend(
+                {"dataset": key, "period": period}
+                for key in ("financial-indicators", "dividend-plans")
+            )
+        for period in periods:
+            result.extend(
+                {"dataset": key, "period": period}
+                for key in (
+                    "balance-sheets",
+                    "income-statements",
+                    "cash-flow-statements",
+                    "shareholder-counts",
+                    "business-compositions",
+                )
+            )
+        if periods:
+            result.append({"dataset": "company-profiles", "period": ""})
+        return result
     result.extend(
         {"dataset": key, "period": ""}
         for key in (
@@ -53,6 +85,8 @@ def units(day):
     )
     # 保持已有范围的索引不变，兼容升级前正在续传的任务。
     result.extend({"dataset": "business-compositions", "period": period} for period in periods)
+    # Append-only range preserves existing saved unit cursors.
+    result.append({"dataset": "security-status-history", "period": ""})
     return result
 
 
@@ -89,7 +123,123 @@ def collect(container, job, enabled_sources):
         state["failed_count"] = max(len(state["failed"]), state.get("failed_count", 0) - removed)
         state["tdx_daily_owner"] = True
     day = date.fromisoformat(state["day"])
-    work = units(day)
+    full_history = (
+        job.job_type == "market-data-history-backfill" or job.payload.get("full_history") is True
+    )
+    incremental_plan_version = state.get("incremental_plan_version")
+    if not full_history and incremental_plan_version != 1:
+        previous_work = units(day)
+        fast_work = units(day, incremental=True)
+        fast_indexes = {
+            (unit["dataset"], unit["period"]): index for index, unit in enumerate(fast_work)
+        }
+        current_unit = state["unit"]
+        next_unit = next(
+            (
+                (previous_work[index]["dataset"], previous_work[index]["period"])
+                for index in range(current_unit, len(previous_work))
+                if (previous_work[index]["dataset"], previous_work[index]["period"]) in fast_indexes
+            ),
+            None,
+        )
+        state["unit"] = fast_indexes[next_unit] if next_unit is not None else len(fast_work)
+        state["page"] = 1
+        state["last_symbol"] = ""
+        state["incremental_plan_version"] = 1
+    plan_version = state.get("full_history_plan_version")
+    if full_history and plan_version != 6:
+        if plan_version is None:
+            state.update(
+                unit=2,
+                page=1,
+                last_symbol="",
+                retries=0,
+                expected=None,
+                pages=None,
+                matched=0,
+                page_fingerprints=[],
+                page_last_code="",
+                had_failure=False,
+            )
+            state["failed"] = [
+                item for item in state.get("failed", []) if item.get("dataset") != "trading-status"
+            ]
+            state["failed_count"] = len(state["failed"])
+        elif plan_version == 2:
+            pass
+        elif plan_version == 3:
+            instruments = {
+                str(item["symbol"]): item for item in container.market_data.list_instruments()
+            }
+            symbols = [
+                symbol
+                for symbol in sorted(instruments)
+                if not is_index(symbol) and not symbol.startswith(("4", "8", "92"))
+            ]
+            last_symbol = str(state.get("last_symbol") or "")
+            next_index = bisect_right(symbols, last_symbol)
+            state["security_status_start_index"] = next_index
+            state["page"] = next_index // 10 + 1
+            state.update(
+                retries=0,
+                expected=None,
+                pages=None,
+                matched=0,
+                page_fingerprints=[],
+                page_last_code="",
+                had_failure=False,
+            )
+        elif plan_version == 4:
+            instruments = {
+                str(item["symbol"]): item for item in container.market_data.list_instruments()
+            }
+            symbols = [
+                symbol
+                for symbol in sorted(instruments)
+                if not is_index(symbol) and not symbol.startswith(("4", "8", "92"))
+            ]
+            state["security_status_start_index"] = bisect_right(
+                symbols, str(state.get("last_symbol") or "")
+            )
+            state.update(
+                retries=0,
+                expected=None,
+                pages=None,
+                matched=0,
+                page_fingerprints=[],
+                page_last_code="",
+                had_failure=False,
+            )
+        elif plan_version == 5:
+            current_work = units(day, full_history=True)
+            current = current_work[state["unit"]] if state["unit"] < len(current_work) else {}
+            if current.get("dataset") == "security-status-history":
+                instruments = {
+                    str(item["symbol"]): item for item in container.market_data.list_instruments()
+                }
+                symbols = [
+                    symbol
+                    for symbol in sorted(instruments)
+                    if not is_index(symbol) and not symbol.startswith(("4", "8", "92"))
+                ]
+                state["security_status_start_index"] = bisect_right(
+                    symbols, str(state.get("last_symbol") or "")
+                )
+                state["page"] = state["security_status_start_index"] // 10 + 1
+            elif current.get("dataset") == "financial-indicators" and state.get("page", 1) > 1:
+                state.update(
+                    page=1,
+                    expected=None,
+                    pages=None,
+                    matched=0,
+                    page_fingerprints=[],
+                    page_last_code="",
+                    had_failure=False,
+                )
+        else:
+            raise ValueError("全历史回补游标版本不受支持，保留任务数据等待迁移")
+        state["full_history_plan_version"] = 6
+    work = units(day, full_history=full_history, incremental=not full_history)
     if state["unit"] >= len(work):
         result = summary(state, work, "采集范围处理完成")
         if state["failed"]:
@@ -97,6 +247,26 @@ def collect(container, job, enabled_sources):
         return result
     unit = work[state["unit"]]
     dataset, period = unit["dataset"], unit["period"]
+    checkpoints = container.collection_checkpoints
+    if dataset == "security-status-history" and not state.get("security_status_start_day"):
+        requested_start = job.payload.get("security_status_start_day")
+        previous_status_checkpoint = checkpoints.get(
+            f"security-status-history:v{SECURITY_STATUS_CHECKPOINT_VERSION}"
+        )
+        if requested_start:
+            status_start = date.fromisoformat(str(requested_start))
+        elif previous_status_checkpoint:
+            status_start = max(
+                date(1990, 1, 1),
+                date.fromisoformat(previous_status_checkpoint["completed_through"])
+                - timedelta(days=7),
+            )
+        elif full_history:
+            status_start = HISTORICAL_DATA_START
+        else:
+            status_start = date(2025, 1, 1)
+        state["security_status_start_day"] = status_start.isoformat()
+        state["page"] = 1
     if dataset == "business-compositions" and not state.get("business_bulk_version"):
         # 旧任务的逐股游标不代表任何批量页；仅在首次切换时重置该范围。
         state.update(business_bulk_version=1, page=1, last_symbol="", retries=0)
@@ -110,10 +280,15 @@ def collect(container, job, enabled_sources):
         ):
             state.pop(key, None)
     state.update(dataset_key=dataset, report_period=period)
-    checkpoint_key = f"{dataset}:{period}"
-    checkpoints = container.collection_checkpoints
+    checkpoint_key = (
+        f"{dataset}:{period}:pit-v{FINANCIAL_PIT_CHECKPOINT_VERSION}"
+        if dataset in FINANCIAL_DATASETS
+        else f"{dataset}:v{SECURITY_STATUS_CHECKPOINT_VERSION}"
+        if dataset == "security-status-history"
+        else f"{dataset}:{period}"
+    )
     previous = checkpoints.get(checkpoint_key)
-    # 近期报告每日复查；旧报告完成后保留检查点，概况7天、主营30天复查。
+    # 近期报告每日复查；历史报告定期复查以发现迟到的修订，首次仍按全量分页拉取。
     recent = period and (day - date.fromisoformat(period)).days <= 190
     ttl = timedelta(
         days=1
@@ -121,23 +296,38 @@ def collect(container, job, enabled_sources):
         else 7
         if dataset == "company-profiles"
         else 30
+        if dataset == "business-compositions"
+        else 90
     )
-    historical_complete = bool(period and not recent and previous)
     fresh = previous and (
-        historical_complete
-        or (
-            previous.get("bar_day") == state["bar_day"]
-            if dataset == "daily-bars"
-            else now - datetime.fromisoformat(previous["completed_at"]) < ttl
-        )
+        previous.get("bar_day") == state["bar_day"]
+        if dataset == "daily-bars"
+        else now - datetime.fromisoformat(previous["completed_at"]) < ttl
     )
+    if dataset == "security-status-history" and job.payload.get("security_status_start_day"):
+        fresh = False
+    if dataset == "security-status-history" and full_history and previous:
+        completed_through = previous.get("completed_through")
+        if not completed_through or date.fromisoformat(completed_through) < day:
+            fresh = False
     done = False
     symbol = ""
     sources = None
     try:
         # 保留旧unit索引，但不再发请求或扫描股票缺口。
-        sources = set() if dataset == "daily-bars" else enabled_sources(dataset)
-        if sources == set() or (fresh and state["page"] == 1 and not state["last_symbol"]):
+        sources = (
+            {"baostock"}
+            if dataset == "security-status-history"
+            else set()
+            if dataset == "daily-bars"
+            else enabled_sources(dataset)
+        )
+        if sources == set() or (
+            fresh
+            and (not full_history or dataset == "security-status-history")
+            and state["page"] == 1
+            and not state["last_symbol"]
+        ):
             done = True
         elif dataset in FINANCIAL_DATASETS:
             if sources is not None and "eastmoney" not in sources:
@@ -192,6 +382,61 @@ def collect(container, job, enabled_sources):
             state["expected"], state["pages"] = count, pages
             state["page"] += 1
             done = state["page"] > pages
+        elif dataset == "security-status-history":
+            instruments = {
+                str(item["symbol"]): item for item in container.market_data.list_instruments()
+            }
+            symbols = [
+                symbol
+                for symbol in sorted(instruments)
+                if not is_index(symbol) and not symbol.startswith(("4", "8", "92"))
+            ]
+            batch_size = 10
+            start_index = (
+                int(state.get("security_status_start_index", 0))
+                if full_history
+                else (state["page"] - 1) * batch_size
+            )
+            if full_history:
+                state["page"] = start_index // batch_size + 1
+            batch = symbols[start_index : start_index + batch_size]
+            if not batch:
+                raise ValueError("证券清单为空，无法重建历史 ST 状态")
+            rows, failures = container.security_status_source.page(
+                batch,
+                instruments,
+                date.fromisoformat(state["security_status_start_day"]),
+                day,
+            )
+            for _attempt in range(2):
+                if not failures:
+                    break
+                failed_symbols = [item["symbol"] for item in failures]
+                retry_rows, failures = container.security_status_source.page(
+                    failed_symbols,
+                    instruments,
+                    date.fromisoformat(state["security_status_start_day"]),
+                    day,
+                )
+                rows.extend(retry_rows)
+            rows = list({str(row["record_key"]): row for row in rows}.values())
+            if rows:
+                container.market_data.upsert_records(
+                    "security-status", rows, count_overwritten=False
+                )
+                state["records"] += len(rows)
+            if failures:
+                state["failed_count"] = state.get("failed_count", 0) + len(failures)
+                state["failed"] = [*state["failed"], *failures][:20]
+                state["had_failure"] = True
+            state["page"] += 1
+            if full_history:
+                state["security_status_start_index"] = start_index + len(batch)
+            state["last_symbol"] = batch[-1]
+            pages = (len(symbols) + batch_size - 1) // batch_size
+            state["pages"] = pages
+            state["expected"] = len(symbols)
+            done = state["page"] > pages
         else:
             result = container.data_sync.sync(
                 dataset,
@@ -226,12 +471,37 @@ def collect(container, job, enabled_sources):
         if container.database_session is not None:
             container.database_session.rollback()
         state["retries"] += 1
-        if state["retries"] < 3:
-            wait, limited = retry_delay(
-                error, state["retries"], container.authentication.clock.now()
+        attempt = state["retries"]
+        wait, limited = retry_delay(error, attempt, container.authentication.clock.now())
+        # 连接、DNS 和读取中断会跨越短重试窗口。保留当前页，进入分钟级退避。
+        details = getattr(error, "details", {}) or {}
+        attempts = details.get("attempts", [])
+        failure = " ".join(
+            [_safe_source_error(error), *(str(item.get("message", "")) for item in attempts)]
+        ).lower()
+        status = getattr(getattr(error, "response", None), "status_code", None)
+        transient = (
+            limited
+            or status in {408, 500, 502, 503, 504}
+            or isinstance(error, OSError | httpx.TransportError)
+            or any(
+                marker in failure
+                for marker in (
+                    "connecterror",
+                    "readtimeout",
+                    "network is unreachable",
+                    "name resolution",
+                    "connection reset",
+                    "timed out",
+                )
             )
+        )
+        maximum = 5 if transient else 3
+        if attempt < maximum:
+            if attempt >= 3:
+                wait = max(wait, 300 * (attempt - 2))
             message = (
-                f"{'来源限流' if limited else '来源失败'}，{wait:g}秒后重试（{state['retries']}/3）"
+                f"{'来源限流' if limited else '来源失败'}，{wait:g}秒后重试（{attempt}/{maximum}）"
             )
             return JobContinuation(
                 {**summary(state, work, message), "retry_after_seconds": wait},
@@ -261,6 +531,11 @@ def collect(container, job, enabled_sources):
             checkpoints[checkpoint_key] = {
                 "completed_at": now.isoformat(),
                 "bar_day": state["bar_day"],
+                **(
+                    {"completed_through": day.isoformat()}
+                    if dataset == "security-status-history"
+                    else {}
+                ),
             }
         state.update(unit=state["unit"] + 1, page=1, last_symbol="", retries=0)
         state.pop("matched", None)
@@ -270,7 +545,13 @@ def collect(container, job, enabled_sources):
         state.pop("expected", None)
         state.pop("pages", None)
     return JobContinuation(
-        summary(state, work, "串行采集中；每次请求至少间隔5秒"),
+        summary(
+            state,
+            work,
+            "串行采集中；全历史请求间隔0.25秒"
+            if full_history
+            else "串行采集中；每次请求至少间隔5秒",
+        ),
         container.authentication.clock.now(),
     )
 

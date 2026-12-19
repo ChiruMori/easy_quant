@@ -164,21 +164,40 @@ def dividend_candidates(rows: list[dict]) -> list[dict]:
     return output
 
 
-def runtime_snapshot(store, symbols=None, *, check=lambda: None) -> dict:
+def runtime_snapshot(store, symbols=None, *, check=lambda: None, include_candidates=True) -> dict:
     # 完整性证明和晚到记录亦须进入审计快照；经济事件由领域层按时点选择。
     records = []
     from easy_quant.domain.market_data.research_actions import TDX_PRICE_DATASET
 
-    for symbol in sorted(set(symbols)) if symbols is not None else [None]:
+    bulk_symbols = getattr(store, "list_records_for_symbols", None)
+    if symbols is not None and bulk_symbols is not None:
+        wanted = sorted(set(symbols))
         check()
-        records.extend(
-            row
-            for row in store.list_records(DATASET, symbol)
-            if row.get("price_event_candidate") is not False
+        rows_by_dataset = bulk_symbols(
+            (DATASET, TDX_PRICE_DATASET, "tdx-equity-checks"),
+            wanted,
+            record_kinds_by_dataset={DATASET: {"event", "coverage"}}
+            if not include_candidates
+            else None,
         )
-        records.extend(store.list_records(TDX_PRICE_DATASET, symbol))
-        records.extend(store.list_records("tdx-equity-checks", symbol))
+        for dataset in (DATASET, TDX_PRICE_DATASET, "tdx-equity-checks"):
+            records.extend(
+                row
+                for row in rows_by_dataset.get(dataset, [])
+                if dataset != DATASET or row.get("price_event_candidate") is not False
+            )
         check()
+    else:
+        for symbol in sorted(set(symbols)) if symbols is not None else [None]:
+            check()
+            records.extend(
+                row
+                for row in store.list_records(DATASET, symbol)
+                if row.get("price_event_candidate") is not False
+            )
+            records.extend(store.list_records(TDX_PRICE_DATASET, symbol))
+            records.extend(store.list_records("tdx-equity-checks", symbol))
+            check()
     return {
         "price_policy": POLICY,
         "corporate_actions": records,
@@ -271,16 +290,25 @@ def require_signal_quality(signals, exclusions) -> None:
         raise StateConflictError("策略信号涉及尚未解决的价格事件", {"issues": problems})
 
 
-def sync_tdx_candidates(store, payload: bytes, observed_at: datetime) -> None:
-    from easy_quant.infrastructure.imports.tdx_corporate_actions import archive_candidates
+def sync_tdx_candidates(
+    store, payload: bytes, observed_at: datetime, *, keep_alive=lambda: None
+) -> None:
+    from itertools import batched
+
+    from easy_quant.infrastructure.imports.tdx_corporate_actions import iter_archive_candidates
 
     archive_key = hashlib.sha256(payload).hexdigest()
     if any(
         row["record_key"] == archive_key for row in store.list_records("corporate-action-imports")
     ):
         return
-    rows = archive_candidates(payload, observed_at)
-    store.upsert_records(DATASET, rows, count_overwritten=False)
+    candidate_count = 0
+    for batch in batched(iter_archive_candidates(payload, observed_at), 500):
+        keep_alive()
+        store.upsert_records(DATASET, list(batch), count_overwritten=False)
+        candidate_count += len(batch)
+    if not candidate_count:
+        raise ValueError("GBBQ 没有有效证券记录")
     # 只有全部候选提交成功才打归档检查点；异常时安全重试且不生成覆盖证明。
     store.upsert_records(
         "corporate-action-imports",
@@ -290,7 +318,7 @@ def sync_tdx_candidates(store, payload: bytes, observed_at: datetime) -> None:
                 "symbol": "",
                 "source": "tdx-official-gbbq",
                 "available_at": observed_at.isoformat(),
-                "candidate_count": len(rows),
+                "candidate_count": candidate_count,
                 "trusted_events_added": 0,
             }
         ],

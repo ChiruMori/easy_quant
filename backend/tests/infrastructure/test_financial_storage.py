@@ -67,6 +67,22 @@ def test_financial_migration_only_expands_existing_record_table(monkeypatch):
     assert calls[-1][1][2] == ["symbol", "dataset_key", "available_at"]
 
 
+def test_market_record_pit_index_migration_uses_online_secondary_index(monkeypatch):
+    path = Path(__file__).parents[2] / "migrations/versions/0017_market_record_pit_index.py"
+    spec = importlib.util.spec_from_file_location("pit_index_migration", path)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    statements = []
+    monkeypatch.setattr(module, "op", SimpleNamespace(execute=statements.append))
+
+    module.upgrade()
+
+    assert "(dataset_key, available_at)" in statements[0]
+    assert "ALGORITHM=INPLACE, LOCK=NONE" in statements[0]
+    assert "FOREIGN KEY" not in statements[0]
+
+
 def test_bulk_financial_insert_is_batched_and_duplicate_versions_are_immutable():
     statements = []
 
@@ -90,3 +106,101 @@ def test_bulk_financial_insert_is_batched_and_duplicate_versions_are_immutable()
     sql = str(statements[0][0].compile(dialect=mysql.dialect()))
     assert "ON DUPLICATE KEY UPDATE record_key" in sql
     assert "payload_json = VALUES" not in sql
+
+
+def test_business_composition_insert_uses_three_row_database_batches():
+    statements = []
+
+    class FakeSession:
+        def scalar(self, statement):
+            return 0
+
+        def execute(self, statement, rows):
+            statements.append((statement, rows))
+
+        def commit(self):
+            pass
+
+    store = SqlAlchemyMarketDataStore(cast(Session, FakeSession()))
+    rows = [
+        {
+            "record_key": str(index),
+            "symbol": f"{index:06d}",
+            "available_at": "2026-09-29T00:00:00+00:00",
+        }
+        for index in range(10)
+    ]
+    store.upsert_records("business-compositions", rows)
+    assert [len(batch) for _, batch in statements] == [3, 3, 3, 1]
+
+
+def test_pit_time_corrections_use_conditional_updates_and_batched_commits():
+    statements = []
+    commits = []
+
+    class FakeSession:
+        def execute(self, statement):
+            statements.append(statement)
+            return SimpleNamespace(rowcount=1)
+
+        def commit(self):
+            commits.append(True)
+
+        def rollback(self):
+            raise AssertionError("complete correction batches must not roll back")
+
+    previous = "2026-12-17T00:00:00+00:00"
+    corrected = "2026-03-21T23:59:59+08:00"
+    rows = [
+        {
+            "record_key": str(index),
+            "previous_available_at": previous,
+            "available_at": corrected,
+            "fetched_at": "2026-12-18T00:00:00+00:00",
+            "pit_time_correction": {
+                "previous_available_at": previous,
+                "previous_availability_basis": "observed",
+                "previous_fetched_at": previous,
+                "corrected_at": "2026-12-18T00:00:00+00:00",
+            },
+        }
+        for index in range(101)
+    ]
+
+    store = SqlAlchemyMarketDataStore(cast(Session, FakeSession()))
+    assert store.correct_record_availabilities("income-statements", rows) == rows
+    assert len(statements) == 101
+    assert len(commits) == 3
+    assert all(
+        len(statement.compile(dialect=mysql.dialect()).params) == 5 for statement in statements
+    )
+    assert all("CASE" not in str(statement) for statement in statements)
+
+
+def test_pit_time_correction_batch_rejects_a_concurrent_timestamp_change():
+    class FakeSession:
+        def execute(self, statement):
+            return SimpleNamespace(rowcount=0)
+
+        def commit(self):
+            raise AssertionError("stale correction must not commit")
+
+        def rollback(self):
+            self.rolled_back = True
+
+    session = FakeSession()
+    store = SqlAlchemyMarketDataStore(cast(Session, session))
+    result = store.correct_record_availabilities(
+        "income-statements",
+        [
+            {
+                "record_key": "stale",
+                "previous_available_at": "2026-12-17T00:00:00+00:00",
+                "available_at": "2026-03-21T23:59:59+08:00",
+                "fetched_at": "2026-12-18T00:00:00+00:00",
+                "pit_time_correction": {"previous_available_at": "2026-12-17T00:00:00+00:00"},
+            }
+        ],
+    )
+    assert result is None
+    assert session.rolled_back

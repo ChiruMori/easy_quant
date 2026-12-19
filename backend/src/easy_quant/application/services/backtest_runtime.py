@@ -39,6 +39,8 @@ from easy_quant.infrastructure.strategy_runtime.runner import StreamingStrategyR
 
 logger = logging.getLogger(__name__)
 
+PIT_COVERAGE_DATASETS = {"daily-bars", "corporate-actions", "tdx-price-adjustments"}
+
 
 def execute_backtest(
     container: Any, run_id: str, *, profile: RunProfile | None = None
@@ -115,7 +117,7 @@ def _execute_backtest(
     excluded = delisted_symbols(container.market_data)
     generic_missing = [
         dataset
-        for dataset in sorted(dependencies - {"daily-bars"})
+        for dataset in sorted(dependencies - PIT_COVERAGE_DATASETS)
         if not container.market_data.has_records(dataset)
     ]
     if generic_missing:
@@ -127,6 +129,7 @@ def _execute_backtest(
                         "dataset": dataset,
                         "start_day": start_day.isoformat(),
                         "end_day": end_day.isoformat(),
+                        "reason": "数据集尚未同步",
                     }
                     for dataset in generic_missing
                 ],
@@ -142,6 +145,32 @@ def _execute_backtest(
     if not expected_days:
         raise StateConflictError("所选区间不包含交易日")
     expected_start, expected_end = expected_days[0], expected_days[-1]
+    pit_cutoff = datetime.combine(expected_start, time(9), ZoneInfo("Asia/Shanghai")).astimezone(
+        UTC
+    )
+    pit_missing = []
+    for dataset in sorted(dependencies - PIT_COVERAGE_DATASETS):
+        visible_at_start = getattr(container.market_data, "has_records_as_of", None)
+        has_visible_records = (
+            visible_at_start(dataset, pit_cutoff)
+            if visible_at_start is not None
+            else bool(container.market_data.list_records(dataset, as_of=pit_cutoff))
+        )
+        if not has_visible_records:
+            pit_missing.append(
+                {
+                    "dataset": dataset,
+                    "start_day": expected_start.isoformat(),
+                    "end_day": expected_end.isoformat(),
+                    "reason": "决策时点没有可获知记录",
+                }
+            )
+    if pit_missing:
+        missing_names = "、".join(item["dataset"] for item in pit_missing)
+        raise StateConflictError(
+            f"回测依赖的数据集 {missing_names} 在起始决策时点不可见，请先补齐 PIT 历史数据",
+            {"missing_data": pit_missing, "action_url": "/admin/data/acquisitions"},
+        )
     # 只读覆盖索引摘要，先报告缺失，避免跑完整策略后才阻止结果。
     coverage = container.market_data.bar_bounds()
     instruments = {str(item["symbol"]): item for item in container.market_data.list_instruments()}
@@ -156,6 +185,9 @@ def _execute_backtest(
                 if price.is_finite() and price > 0:
                     benchmark_prices[day.isoformat()] = price
         if any(day.isoformat() not in benchmark_prices for day in expected_days):
+            missing_days = [
+                day.isoformat() for day in expected_days if day.isoformat() not in benchmark_prices
+            ]
             raise StateConflictError(
                 "基准行情缺失或覆盖不足，请先同步指数日线",
                 {
@@ -165,10 +197,13 @@ def _execute_backtest(
                     "benchmark": benchmark,
                     "missing_data": [
                         {
+                            "dataset": "daily-bars",
                             "symbol": benchmark,
-                            "start_day": expected_start.isoformat(),
-                            "end_day": expected_end.isoformat(),
+                            "start_day": day,
+                            "end_day": day,
+                            "reason": "基准日线缺少该交易日",
                         }
+                        for day in missing_days
                     ],
                 },
             )
@@ -227,7 +262,7 @@ def _execute_backtest(
             )
             if str(row.get("symbol", "")) not in excluded
         ]
-        for dataset in dependencies - {"daily-bars"}
+        for dataset in dependencies - PIT_COVERAGE_DATASETS
     }
 
     def visible_records(cutoff: datetime) -> dict[str, dict[str, list[dict[str, object]]]]:
@@ -274,7 +309,17 @@ def _execute_backtest(
         day for day in container.market_data.list_trading_days() if day < start_day
     )[-history_window:]
     history_start = warmup_days[0] if warmup_days else start_day
-    corporate_snapshot = runtime_snapshot(container.market_data)
+    corporate_symbols = {
+        symbol
+        for symbol, bounds in coverage.items()
+        if symbol not in excluded
+        and not is_index(symbol)
+        and bounds["first_day"] <= end_day
+        and bounds["last_day"] >= history_start
+    }
+    corporate_snapshot = runtime_snapshot(
+        container.market_data, corporate_symbols, include_candidates=False
+    )
     corporate_book = CorporateActionBook(corporate_snapshot["corporate_actions"])
     quality_exclusions = {}
     for symbol, bounds in coverage.items():
@@ -574,6 +619,12 @@ def _execute_backtest(
             runtime_rows=row_count,
         )
         logger.info("回测输入规模 run_id=%s workload=%s", run_id, profile.workload)
+        traded_symbols = {item.symbol for item in trades}
+        persisted_corporate_actions = [
+            row
+            for row in corporate_snapshot["corporate_actions"]
+            if row.get("symbol") in traded_symbols
+        ]
         completed = {
             **run,
             "snapshot_id": snapshot_id,
@@ -612,7 +663,10 @@ def _execute_backtest(
                 for item in trades
             ],
             "corporate_action_ledger": backtest_session.corporate_ledger.audit,
-            "corporate_action_snapshot": corporate_snapshot["corporate_actions"],
+            "corporate_action_snapshot": persisted_corporate_actions,
+            "corporate_action_snapshot_scope": "symbols_with_simulated_trades",
+            "corporate_action_snapshot_symbol_count": len(corporate_symbols),
+            "corporate_action_snapshot_record_count": len(corporate_snapshot["corporate_actions"]),
             "data_quality_exclusions": list(quality_exclusions.values()),
             "symbol_performance": performance_rows(
                 [

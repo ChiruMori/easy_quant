@@ -11,6 +11,7 @@ from easy_quant.config import Settings
 from easy_quant.infrastructure.persistence.repositories.in_memory_identity import (
     InMemoryIdentityRepository,
 )
+from easy_quant.infrastructure.persistence.repositories.jobs import InMemoryJobRepository
 from tests.fakes.core import FixedClock, SequentialIdGenerator
 
 
@@ -24,9 +25,37 @@ def make_client():
         FixedClock(datetime(2026, 9, 29, tzinfo=UTC)),
         SequentialIdGenerator(),
     )
-    app = create_app(settings=settings, container=Container(settings, auth))
+    container = Container(settings, auth)
+    container.jobs = InMemoryJobRepository()
+    app = create_app(settings=settings, container=container)
     app.config.update(TESTING=True)
     return app.test_client()
+
+
+def test_admin_can_start_an_idempotent_all_history_pit_rebuild():
+    client = make_client()
+    client.post(
+        "/api/v1/auth/initialize", json={"username": "admin", "password": "very-secure-password"}
+    )
+    login = client.post(
+        "/api/v1/auth/login", json={"username": "admin", "password": "very-secure-password"}
+    )
+    headers = {
+        "X-CSRF-Token": login.get_json()["data"]["csrf_token"],
+        "Idempotency-Key": "pit-history-test",
+    }
+
+    first = client.post("/api/v1/admin/market-data/pit-history-rebuild", headers=headers)
+    repeated = client.post("/api/v1/admin/market-data/pit-history-rebuild", headers=headers)
+    job = client.application.extensions["easy_quant_container"].jobs.get(
+        first.get_json()["data"]["id"]
+    )
+
+    assert first.status_code == repeated.status_code == 202
+    assert first.get_json()["data"]["id"] == repeated.get_json()["data"]["id"]
+    assert job.job_type == "market-data-history-backfill"
+    assert job.payload["security_status_start_day"] == "1990-01-01"
+    assert len(client.application.extensions["easy_quant_container"].jobs.list_all()) == 1
 
 
 def test_admin_data_requires_authentication() -> None:

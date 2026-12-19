@@ -11,7 +11,7 @@ from easy_quant.application.services.corporate_actions import identity
 from easy_quant.domain.market_data.corporate_actions import ZONE, day, number
 from easy_quant.domain.market_data.indices import is_index
 from easy_quant.domain.market_data.research_actions import TDX_PRICE_DATASET, TDX_PRICE_VERSION
-from easy_quant.infrastructure.imports.tdx_corporate_actions import archive_candidates
+from easy_quant.infrastructure.imports.tdx_corporate_actions import iter_archive_candidates
 from easy_quant.infrastructure.imports.tdx_daily import parse_calendar
 
 NON_PRICE = {2, 3, 5, 6, 7, 8, 9, 10, 12, 13, 14}
@@ -28,13 +28,18 @@ def prepare_tdx_prices(
     catalog_checked_at=None,
     progress=lambda _row: None,
 ):
-    candidates = archive_candidates(payload, observed_at)
-    if not candidates:
-        raise ValueError("GBBQ 没有有效证券记录，拒绝把空清单发布为无事件覆盖")
     archive_identity = hashlib.sha256(payload).hexdigest()
     grouped = defaultdict(list)
-    for row in candidates:
-        grouped[row["symbol"]].append(row)
+    snapshot_days = set()
+    catalog_symbols = set()
+    for row in iter_archive_candidates(payload, observed_at):
+        catalog_symbols.add(row["symbol"])
+        if row.get("archive_snapshot_day"):
+            snapshot_days.add(day(row["archive_snapshot_day"]))
+        if row["category"] not in NON_PRICE or row["category"] in {2, 13, 14}:
+            grouped[row["symbol"]].append(row)
+    if not catalog_symbols:
+        raise ValueError("GBBQ 没有有效证券记录，拒绝把空清单发布为无事件覆盖")
     wanted = (
         set(symbols)
         if symbols
@@ -43,14 +48,10 @@ def prepare_tdx_prices(
             for row in store.list_instruments()
             if not is_index(str(row["symbol"]))
         }
-        | set(grouped)
+        | catalog_symbols
     )
     publications, summaries = [], []
     end = observed_at.astimezone(ZONE).date()
-    source_day = None
-    snapshot_days = {
-        day(row["archive_snapshot_day"]) for row in candidates if row.get("archive_snapshot_day")
-    }
     if snapshot_days and (len(snapshot_days) != 1 or max(snapshot_days) > end):
         raise ValueError("GBBQ 归档日期不一致或晚于实际观测日期")
     source_day = min(snapshot_days) if snapshot_days else None

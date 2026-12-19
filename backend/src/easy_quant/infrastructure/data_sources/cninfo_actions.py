@@ -45,8 +45,19 @@ class CninfoEquitySource:
             )
         except subprocess.TimeoutExpired:
             raise RuntimeError("巨潮权益资料请求超时，子进程已终止") from None
-        if result.returncode or len(result.stdout) > 2 * 1024 * 1024:
-            raise RuntimeError("巨潮权益资料请求失败或响应过大")
+        if result.returncode:
+            for marker, reason in (
+                (b"NameResolutionError", "域名解析失败"),
+                (b"ReadTimeout", "读取超时"),
+                (b"ConnectionError", "连接失败"),
+                (b"JSONDecodeError", "来源返回无效 JSON"),
+                (b"HTTPError", "HTTP 请求失败"),
+            ):
+                if marker in result.stderr:
+                    raise RuntimeError(f"巨潮权益资料{reason}")
+            raise RuntimeError("巨潮权益资料请求子进程异常退出")
+        if len(result.stdout) > 2 * 1024 * 1024:
+            raise RuntimeError("巨潮权益资料响应过大")
         rows = json.loads(result.stdout)
         if not isinstance(rows, list) or len(rows) > 2000:
             raise ValueError("巨潮权益资料格式无效")

@@ -68,7 +68,12 @@ class Worker:
             return False
         log = (
             logger.debug
-            if job.job_type in {"market-data-nightly", "market-data-collection"}
+            if job.job_type
+            in {
+                "market-data-nightly",
+                "market-data-collection",
+                "market-data-history-backfill",
+            }
             else logger.info
         )
         log(
@@ -129,10 +134,13 @@ class Worker:
             data_job = job.job_type in {
                 "market-data-nightly",
                 "market-data-collection",
+                "market-data-history-backfill",
                 "market-data-acquisition",
                 "index-daily-update",
                 "tdx-equity-enrichment",
+                "tdx-daily-update",
             }
+            request_interval = 0.25 if job.job_type == "market-data-history-backfill" else 5.0
 
             def check_wait():
                 if lost.is_set():
@@ -142,6 +150,7 @@ class Worker:
                 self.clock,
                 self.sleeper,
                 check_collection,
+                interval=request_interval,
                 last=self._last_data_request,
                 release=self._release_session,
                 check_wait=check_wait,
@@ -202,7 +211,10 @@ class Worker:
             if isinstance(exc, DomainError):
                 error["code"] = exc.code
                 error["details"] = dict(exc.details)
-                if job.payload.get("collection") and not database_error:
+                if not database_error and (
+                    job.payload.get("collection")
+                    or job.job_type in {"tdx-daily-update", "tdx-equity-enrichment"}
+                ):
                     job.result_summary = dict(exc.details)
             retry_at = None
             if (
