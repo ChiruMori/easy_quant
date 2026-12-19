@@ -50,6 +50,23 @@ def report(period="2025-12-31", **changes):
     )
 
 
+def test_financial_announcement_date_takes_precedence_over_late_vendor_ingestion_time():
+    row = normalize_financial(
+        "income-statements",
+        "000001",
+        {
+            "REPORT_DATE": "1995-12-31",
+            "NOTICE_DATE": "1996-02-09",
+            "UPDATE_DATE": "1996-02-09",
+            "EITIME": "2019-04-29 11:10:36",
+            "PARENT_NETPROFIT": "435129069.51",
+        },
+    )
+
+    assert row["published_at"] == "1996-02-09T23:59:59+08:00"
+    assert row["source_updated_at"] == "1996-02-09T23:59:59+08:00"
+
+
 class Feed:
     now = datetime(2026, 9, 29, tzinfo=UTC)
 

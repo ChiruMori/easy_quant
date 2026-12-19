@@ -60,7 +60,9 @@ def normalize_financial(dataset: str, symbol: str, row: dict, labels: dict | Non
             else row.get("PLAN_NOTICE_DATE") or row.get("NOTICE_DATE")
         )
     else:
-        publication_value = row.get("EITIME") or row.get("NOTICE_DATE")
+        # EITIME can be the vendor's later database-ingestion time for old
+        # reports. NOTICE_DATE is the filing date used for PIT visibility.
+        publication_value = row.get("NOTICE_DATE")
     published = source_time(
         publication_value or row.get("published_at") or row.get("HOLD_NOTICE_DATE")
     )

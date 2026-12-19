@@ -63,7 +63,7 @@ def test_bulk_contract_projects_known_stocks_and_avoids_per_stock_requests(datas
         assert requests[1].url.params["filter"] == (
             '(SECURITY_TYPE_CODE in ("058001001","058001008"))(REPORTDATE=\'2025-12-31\')'
         )
-        assert rows[0]["published_at"] == "2026-03-19T19:30:00+08:00"
+        assert rows[0]["published_at"] == "2026-03-20T23:59:59+08:00"
         assert rows[0]["source_updated_at"] == "2026-03-21T23:59:59+08:00"
     else:
         assert len(requests) == 1
@@ -122,8 +122,46 @@ def test_statement_disclosure_lookup_paginates_full_market_times():
     assert len(result.rows) == 2
     assert len(requests) == 3
     assert requests[1].url.params["filter"].endswith("(REPORTDATE='2025-12-31')")
-    assert result.rows[0]["published_at"] == "2026-03-19T19:30:00+08:00"
+    assert result.rows[0]["published_at"] == "2026-03-20T23:59:59+08:00"
     assert result.rows[1]["source_updated_at"] == "2026-03-21T23:59:59+08:00"
+
+
+def test_late_vendor_ingestion_time_does_not_replace_old_statement_notice_date():
+    def handle(request):
+        if request.url.params["reportName"] == "RPT_LICO_FN_CPD":
+            data = [
+                {
+                    **FIXTURE["disclosure"],
+                    "SECURITY_CODE": "000001",
+                    "REPORTDATE": "1995-12-31 00:00:00",
+                    "NOTICE_DATE": "1996-02-09 00:00:00",
+                    "UPDATE_DATE": "1996-02-09 00:00:00",
+                    "EITIME": "2019-04-29 11:10:36",
+                }
+            ]
+            count = 1
+        else:
+            data = [
+                {
+                    **FIXTURE["statement"],
+                    "SECURITY_CODE": "000001",
+                    "REPORT_DATE": "1995-12-31 00:00:00",
+                }
+            ]
+            count = 1
+        return httpx.Response(
+            200,
+            json={"success": True, "result": {"count": count, "pages": 1, "data": data}},
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handle)) as client:
+        result = EastMoneyBulkFinancialSource(client).page(
+            "income-statements", "1995-12-31", 1, {"000001"}
+        )
+
+    assert len(result.rows) == 1
+    assert result.rows[0]["published_at"] == "1996-02-09T23:59:59+08:00"
+    assert result.rows[0]["source_updated_at"] == "1996-02-09T23:59:59+08:00"
 
 
 @pytest.mark.parametrize(
@@ -229,7 +267,7 @@ def test_business_bulk_matches_single_stock_contract_without_creating_metadata_o
     for key, value in direct_rows[0].items():
         if key not in {"published_at", "source_updated_at"}:
             assert bulk.rows[0][key] == value
-    assert bulk.rows[0]["published_at"] == "2026-03-19T19:30:00+08:00"
+    assert bulk.rows[0]["published_at"] == "2026-03-20T23:59:59+08:00"
     assert bulk.rows[0]["source_updated_at"] == "2026-03-21T23:59:59+08:00"
     assert "NOTICE_DATE" not in bulk.rows[0]["raw_fields"]
     assert "UPDATE_DATE" not in bulk.rows[0]["raw_fields"]

@@ -19,7 +19,7 @@ from easy_quant.domain.market_data.indices import is_index
 from easy_quant.infrastructure.persistence.recovery import storage_failure
 
 logger = logging.getLogger(__name__)
-FINANCIAL_PIT_CHECKPOINT_VERSION = 8
+FINANCIAL_PIT_CHECKPOINT_VERSION = 9
 SECURITY_STATUS_CHECKPOINT_VERSION = 2
 HISTORICAL_DATA_START = date(1990, 1, 1)
 
@@ -320,7 +320,9 @@ def collect(container, job, enabled_sources):
             if dataset == "daily-bars"
             else enabled_sources(dataset)
         )
-        if sources == set() or (fresh and state["page"] == 1 and not state["last_symbol"]):
+        if sources == set() or (
+            fresh and not full_history and state["page"] == 1 and not state["last_symbol"]
+        ):
             done = True
         elif dataset in FINANCIAL_DATASETS:
             if sources is not None and "eastmoney" not in sources:
