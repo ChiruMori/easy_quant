@@ -47,7 +47,7 @@ def test_idle_poll_finishes_its_transaction_and_closes_session(fixed_now):
     assert session.isolation == "READ COMMITTED"
     sql = str(session.statements[0].compile(dialect=mysql.dialect()))
     assert "LIMIT" in sql and "FOR UPDATE SKIP LOCKED" in sql
-    assert session.statements[0].compile().params["param_1"] == 1
+    assert 1 in session.statements[0].compile().params.values()
 
 
 def test_failed_poll_rolls_back_and_releases_locks(fixed_now):

@@ -66,3 +66,38 @@ def test_explicit_suspension_interval_correction_is_kept_but_plain_refresh_does_
     )
     assert len(store.list_records("security-status")) == 2
     assert store.list_records("security-status")[-1]["suspension_start"] == "2026-08-02"
+
+
+def test_reconstructed_historical_status_is_kept_before_newer_matching_snapshot():
+    from datetime import UTC, datetime
+
+    store = InMemoryMarketDataStore({}, {}, set())
+    current = {
+        "symbol": "600519",
+        "name": "贵州茅台",
+        "status": "active",
+        "is_st": False,
+        "record_key": "current",
+        "available_at": "2026-10-27T09:47:03+00:00",
+    }
+    historical = {
+        **current,
+        "record_key": "baostock-history",
+        "effective_day": "2025-01-02",
+        "available_at": "2025-01-02T08:55:00+08:00",
+        "availability_basis": "effective_date_reconstruction",
+    }
+    store.upsert_records("security-status", [current])
+    store.upsert_records("security-status", [historical], count_overwritten=False)
+
+    visible = store.list_records(
+        "security-status",
+        "600519",
+        as_of=datetime(2025, 1, 2, 9, tzinfo=UTC),
+    )
+
+    assert len(visible) == 1
+    assert visible[0]["record_key"] == "baostock-history"
+
+    latest = store.latest_records("security-status", ["600519"])["600519"]
+    assert latest["record_key"] == "current"

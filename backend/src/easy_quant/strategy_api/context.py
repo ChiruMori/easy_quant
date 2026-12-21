@@ -167,8 +167,9 @@ class RuntimeContext:
     def universe(self) -> list[str]:
         symbols = set(self.data.get("universe", []))
         # 证券快照补入尚无日线的新上市标的；只采用决策时点已知的状态。
-        for symbol in self.data.get("records", {}).get("security-status", {}):
-            status = self.library("fundamental.latest", symbol=symbol, dataset="security-status")
+        status_records = self.data.get("records", {}).get("security-status", {})
+        for symbol, rows in status_records.items():
+            status = rows[-1] if rows else None
             if not status or status.get("status") in {"delisted", "suspended"}:
                 continue
             listed_on = status.get("listed_on")
@@ -273,6 +274,27 @@ class RuntimeContext:
 
     def library(self, key: str, **parameters: object) -> Any:
         return LIBRARY_REGISTRY.call(key, self._factor_context, parameters)
+
+    def record_map(
+        self, dataset: str, *, annual_years: int | None = None
+    ) -> Mapping[str, list[dict[str, object]]]:
+        """Read the host-filtered PIT snapshot grouped by symbol.
+
+        Annual-record strategies declare their bounded lookback so the backtest
+        host can load only the required report-period window.
+        """
+        rows_by_symbol = self.data.get("records", {}).get(dataset, {})
+        if annual_years is None:
+            return rows_by_symbol
+        if type(annual_years) is not int or not 1 <= annual_years <= 20:
+            raise ValueError("annual_years must be an integer from 1 to 20")
+        decision_day = self.trading_day()
+        first_report_year = max(1990, int(decision_day[:4]) - annual_years - 2)
+        first_report_day = f"{first_report_year}-01-01"
+        return {
+            symbol: [row for row in rows if str(row.get("report_period") or "") >= first_report_day]
+            for symbol, rows in rows_by_symbol.items()
+        }
 
     def factor(self, key: str, **parameters: object) -> Any:
         data = self.data

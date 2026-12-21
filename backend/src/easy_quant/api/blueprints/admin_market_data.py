@@ -11,6 +11,7 @@ from flask import Blueprint, g, request
 
 from easy_quant.api.dependencies import get_container
 from easy_quant.api.middleware.auth import require_admin
+from easy_quant.api.resource_lifecycle import resource_mutation
 from easy_quant.api.responses import success
 from easy_quant.api.schemas.market_data import (
     AcquisitionRequest,
@@ -26,6 +27,38 @@ from easy_quant.domain.shared.errors import ValidationError
 from easy_quant.infrastructure.core import UuidGenerator
 
 blueprint = Blueprint("admin_market_data", __name__, url_prefix="/api/v1/admin/market-data")
+
+
+@blueprint.post("/pit-history-rebuild")
+@require_admin
+@resource_mutation
+def rebuild_pit_history():
+    key = request.headers.get("Idempotency-Key", "")
+    if not key or len(key) > 128:
+        raise ValidationError("全历史 PIT 回补必须提供有效 Idempotency-Key")
+    container = get_container()
+    now = container.authentication.clock.now()
+    job_id = f"job-{UuidGenerator().new()}"
+    business_key = f"pit-history:{g.current_user.id}:{hashlib.sha256(key.encode()).hexdigest()}"
+    job = container.jobs.enqueue(
+        Job(
+            job_id,
+            "market-data-history-backfill",
+            business_key,
+            {"security_status_start_day": "1990-01-01"},
+            now,
+        )
+    )
+    if job.id == job_id:
+        record_audit(
+            container,
+            actor_user_id=g.current_user.id,
+            action="manual-run",
+            resource_type="data-backfill",
+            resource_id="pit-history",
+            after={"job_id": job.id, "start_day": "1990-01-01"},
+        )
+    return success({"id": job.id, "status": job.status.value}, status=202)
 
 
 def _exchange(symbol: str) -> str:

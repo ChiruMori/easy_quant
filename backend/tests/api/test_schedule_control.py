@@ -131,3 +131,18 @@ def test_completed_collection_rejects_reused_key_for_changed_configuration():
     client.patch(base, headers=headers, json={"configuration": {"end_day": "2026-09-01"}})
     assert client.post(base + "/run", headers=headers).status_code == 409
     assert len(container.jobs.list_all()) == 1
+
+
+def test_admin_can_create_and_trigger_independent_equity_schedule():
+    container, client, headers, _ = setup()
+    response = client.post(
+        "/api/v1/admin/schedules", headers=headers, json={"task_type": "tdx-equity-enrichment"}
+    )
+    assert response.status_code == 201
+    schedule_id = response.get_json()["data"]["id"]
+    response = client.post(
+        f"/api/v1/admin/schedules/{schedule_id}/run",
+        headers={**headers, "Idempotency-Key": "equity"},
+    )
+    assert response.status_code == 202
+    assert [job.job_type for job in container.jobs.list_all()] == ["tdx-equity-enrichment"]

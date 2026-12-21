@@ -412,6 +412,7 @@ class StreamingStrategyRunner:
         corporate_actions: list[dict[str, Any]] | None = None,
         receivable_cash: str = "0",
         locked_shares: dict[str, str] | None = None,
+        records_delta: bool = False,
     ) -> StrategyRun:
         request = _day_request(
             trading_day,
@@ -442,6 +443,7 @@ class StreamingStrategyRunner:
                 "allow_mock": allow_mock,
                 "fee_rate": fee_rate,
                 "slippage_rate": slippage_rate,
+                "records_delta": records_delta,
             }
         )
         if decision_at:

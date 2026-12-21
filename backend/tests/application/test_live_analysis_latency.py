@@ -37,6 +37,19 @@ def test_universe_only_strategy_reads_recent_day_instead_of_default_year(fixed_n
         fixed_now,
         "def on_market(c,p):\n print(c.universe())\n return []",
     )
+    container.market_data.upsert_records(
+        "security-status",
+        [
+            {
+                "record_key": "security-status-000001",
+                "symbol": "000001",
+                "status": "active",
+                "is_st": False,
+                "listed_on": "2010-01-01",
+                "available_at": "2026-09-28T15:00:00+08:00",
+            }
+        ],
+    )
     today = fixed_now.date()
     container.market_data.list_trading_days = lambda: [
         today - timedelta(days=offset) for offset in range(500)

@@ -71,18 +71,23 @@ def sync_financial(
     return result
 
 
-def save_financial_rows(store, dataset, rows, source, fetched):
+def save_financial_rows(store, dataset, rows, source, fetched, *, existing_versions=None):
     saved = unchanged = 0
     grouped = {}
     for row in rows:
         grouped.setdefault(row["symbol"], []).append(row)
-    versions = store.list_record_versions(
-        dataset,
-        list(grouped),
-        periods=sorted({str(row.get("report_period") or "") for row in rows}),
+    versions = (
+        existing_versions
+        if existing_versions is not None
+        else store.list_record_versions(
+            dataset,
+            list(grouped),
+            periods=sorted({str(row.get("report_period") or "") for row in rows}),
+        )
     )
     all_incoming = []
     candidate_parents = []
+    pending_corrections = []
     for symbol, rows in grouped.items():
         existing = versions.get(symbol, [])
         known = {str(row["record_key"]): row for row in existing}
@@ -95,16 +100,24 @@ def save_financial_rows(store, dataset, rows, source, fetched):
                 raw, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str
             )
             digest = hashlib.sha256(f"{dataset}|{source}|{content}".encode()).hexdigest()
-            if digest in known:
-                unchanged += 1
-                candidate_parents.append(known[digest])
-                continue
             publication = raw.get("published_at")
             revision = raw.get("source_updated_at")
-            # 无可核实版本时间的数据只在采集后可见，不能按报告期倒填。
+            # 东方财富分红实施公告的 NOTICE_DATE 直接披露实际登记日、除权日和派现金额。
+            # 该版本即使没有单独 UPDATE_DATE，也能按实施公告时点进入 PIT。
+            dividend_implementation = bool(raw.get("ex_dividend_date") and raw.get("record_date"))
+            dividend_publication = (
+                dataset == "dividend-plans" and publication and not raw.get("time_warning")
+            )
+            source_publication = (
+                publication
+                and not raw.get("time_warning")
+                and ((dataset in FINANCIAL_DATASETS and revision) or dataset == "dividend-plans")
+            )
             available = (
                 max(datetime.fromisoformat(value) for value in (publication, revision) if value)
                 if publication and revision and not raw.get("time_warning")
+                else datetime.fromisoformat(publication)
+                if dividend_publication
                 else fetched
             )
             logical = (
@@ -130,10 +143,54 @@ def save_financial_rows(store, dataset, rows, source, fetched):
             basis = (
                 "source_revision"
                 if publication and revision and not raw.get("time_warning")
+                else "implementation_announcement"
+                if dividend_publication and dividend_implementation
+                else "plan_announcement"
+                if dividend_publication
                 else "observed"
             )
-            if previous and available <= max(
-                datetime.fromisoformat(str(row["available_at"])) for row in previous
+            if digest in known:
+                previous_record = known[digest]
+                previous_available = datetime.fromisoformat(str(previous_record["available_at"]))
+                if source_publication and previous_available != available:
+                    if not hasattr(store, "correct_record_availability"):
+                        raise ValueError("数据仓储不支持可审计的 PIT 可见时间修复")
+                    corrected = {
+                        **raw,
+                        "record_key": digest,
+                        "source": source,
+                        "fetched_at": fetched.isoformat(),
+                        "available_at": available.isoformat(),
+                        "publication_time_known": bool(publication),
+                        "availability_basis": basis,
+                        "pit_time_correction": {
+                            "previous_available_at": previous_record["available_at"],
+                            "previous_availability_basis": previous_record.get(
+                                "availability_basis"
+                            ),
+                            "previous_fetched_at": previous_record.get("fetched_at"),
+                            "corrected_at": fetched.isoformat(),
+                        },
+                    }
+                    pending_corrections.append(
+                        {**corrected, "previous_available_at": previous_available.isoformat()}
+                    )
+                    saved += 1
+                    known[digest] = corrected
+                    candidate_parents.append(corrected)
+                    continue
+                unchanged += 1
+                candidate_parents.append(previous_record)
+                continue
+            previous_identity = [row for row in previous if _same_financial_values(row, raw)]
+            latest_previous = max(
+                (datetime.fromisoformat(str(row["available_at"])) for row in previous),
+                default=None,
+            )
+            if (
+                latest_previous is not None
+                and available <= latest_previous
+                and not previous_identity
             ):
                 available = max(available, fetched)
                 basis = "observed_revision"
@@ -152,6 +209,22 @@ def save_financial_rows(store, dataset, rows, source, fetched):
         all_incoming.extend(incoming)
         candidate_parents.extend(incoming)
         saved += len(incoming)
+    if pending_corrections:
+        if hasattr(store, "correct_record_availabilities"):
+            corrected_rows = store.correct_record_availabilities(dataset, pending_corrections)
+            if corrected_rows is None:
+                raise ValueError("PIT 记录并发变化，保留修订证据并在下次重试")
+        else:
+            corrected_rows = [
+                store.correct_record_availability(
+                    dataset,
+                    {key: value for key, value in row.items() if key != "previous_available_at"},
+                    datetime.fromisoformat(row["previous_available_at"]),
+                )
+                for row in pending_corrections
+            ]
+            if any(row is None for row in corrected_rows):
+                raise ValueError("PIT 记录并发变化，保留修订证据并在下次重试")
     store.upsert_records(dataset, all_incoming, count_overwritten=False)
     if dataset == "dividend-plans" and candidate_parents:
         from easy_quant.application.services.corporate_actions import dividend_candidates
@@ -160,3 +233,40 @@ def save_financial_rows(store, dataset, rows, source, fetched):
             "corporate-actions", dividend_candidates(candidate_parents), count_overwritten=False
         )
     return saved, unchanged
+
+
+def _same_financial_values(previous, incoming):
+    """允许给既有同值快照补上刚识别出的来源时间，不回填发生过内容变化的版本。"""
+    return _financial_value_identity(previous) == _financial_value_identity(incoming)
+
+
+def _financial_value_identity(row):
+    metadata = {
+        "source",
+        "published_at",
+        "source_updated_at",
+        "fetched_at",
+        "available_at",
+        "availability_basis",
+        "publication_time_known",
+        "plan_announced_at",
+        "implementation_announced_at",
+        "time_warning",
+        "record_key",
+    }
+    fields = dict(row.get("raw_fields") or {})
+    source_time_fields = {
+        key
+        for key in fields
+        if any(token in key.upper() for token in ("DATE", "TIME", "UPDATE", "NOTICE", "PUBLISH"))
+    }
+    for key in source_time_fields:
+        fields.pop(key, None)
+    values = {key: value for key, value in row.items() if key not in metadata | {"raw_fields"}}
+    return json.dumps(
+        [values, fields],
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+    )

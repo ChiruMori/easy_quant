@@ -6,6 +6,7 @@ from easy_quant.domain.market_data.indices import is_index
 from easy_quant.infrastructure.core import SystemSleeper
 from easy_quant.worker.handlers.backtests import register_backtest_handlers
 from easy_quant.worker.handlers.market_data import register_market_data_handlers
+from easy_quant.worker.handlers.notifications import register_notification_handlers
 from easy_quant.worker.handlers.strategies import register_strategy_handlers
 from easy_quant.worker.registry import JobHandlerRegistry
 from easy_quant.worker.runner import Worker
@@ -18,6 +19,22 @@ def create_e2e_app():
 
     settings = make_test_settings()
     container = make_test_container(settings, initialize_admin=True)
+    # Moving-average journey uses context.universe(), which requires PIT security
+    # status to be visible at the first decision. Keep this fixed offline fixture
+    # earlier than the journey's 2026-01 backtest window.
+    container.market_data.upsert_records(
+        "security-status",
+        [
+            {
+                "record_key": "e2e-security-status-000001-v1",
+                "symbol": "000001",
+                "status": "active",
+                "is_st": False,
+                "listed_on": "2010-01-01",
+                "available_at": "2025-12-19T15:00:00+08:00",
+            }
+        ],
+    )
     # 与 0014 数据迁移相同的离线初始计划；不访问数据库。
     container.state.schedules["schedule-index-daily-update"] = {
         "id": "schedule-index-daily-update",
@@ -59,6 +76,7 @@ def create_e2e_app():
     register_backtest_handlers(registry, container)
     register_strategy_handlers(registry, container)
     register_market_data_handlers(registry, container)
+    register_notification_handlers(registry, container)
     worker = Worker(
         "e2e-worker",
         container.jobs,

@@ -24,6 +24,12 @@ def setup_collection():
             return {}
 
     container.data_sync = cast(Any, Sync())
+
+    class StatusHistory:
+        def page(self, *_args):
+            return [], []
+
+    container.security_status_source = cast(Any, StatusHistory())
     container.market_data.upsert_instruments([{"symbol": f"{index:06d}"} for index in range(41)])
     registry = JobHandlerRegistry()
     register_market_data_handlers(registry, container)
@@ -37,25 +43,239 @@ def setup_collection():
     return container, calls, registry, job
 
 
-def test_old_completed_reports_do_not_refetch_when_thirty_days_expire():
+def test_full_history_backfill_preempts_older_due_collection_job():
+    container = make_test_container()
+    now = container.authentication.clock.now()
+    regular = Job(
+        "regular",
+        "market-data-collection",
+        "regular",
+        {},
+        now - timedelta(hours=1),
+    )
+    backfill = Job(
+        "pit-history",
+        "market-data-history-backfill",
+        "pit-history",
+        {},
+        now,
+    )
+    container.jobs.enqueue(regular)
+    container.jobs.enqueue(backfill)
+
+    claimed = container.jobs.claim_due("worker", now, now + timedelta(minutes=5))
+
+    assert claimed is not None
+    assert claimed.id == "pit-history"
+
+
+def test_full_history_mode_covers_all_available_quarters_without_expanding_nightly_units():
+    day = date(2026, 9, 28)
+    nightly = units(day)
+    full_history = units(day, full_history=True)
+
+    assert len(full_history) > len(nightly)
+    assert {"dataset": "balance-sheets", "period": "1990-03-31"} in full_history
+    assert {"dataset": "financial-indicators", "period": "1990-03-31"} in full_history
+    assert {"dataset": "dividend-plans", "period": "1990-03-31"} in full_history
+    assert {"dataset": "business-compositions", "period": "1990-03-31"} in full_history
+    assert {"dataset": "security-status-history", "period": ""} in full_history
+    assert not any(unit["dataset"] == "trading-status" for unit in full_history)
+    assert any(unit["dataset"] == "trading-status" for unit in nightly)
+    assert full_history.index(
+        {"dataset": "security-status-history", "period": ""}
+    ) < full_history.index({"dataset": "financial-indicators", "period": "2026-06-30"})
+    assert full_history.index(
+        {"dataset": "financial-indicators", "period": "1990-03-31"}
+    ) < full_history.index({"dataset": "balance-sheets", "period": "1990-12-31"})
+
+
+def test_full_history_status_rebuild_starts_at_1990_and_keeps_incremental_checkpoint():
+    container, _, registry, job = setup_collection()
+    job.job_type = "market-data-history-backfill"
+    handler = registry.get(job.job_type)
+    handler(job)
+    state = job.payload["collection"]
+    state["unit"] = units(date(2026, 9, 28), full_history=True).index(
+        {"dataset": "security-status-history", "period": ""}
+    )
+    state.update(page=1, last_symbol="", security_status_start_index=0)
+    requested_ranges = []
+
+    class StatusHistory:
+        def page(self, _symbols, _instruments, start_day, end_day):
+            requested_ranges.append((start_day, end_day))
+            return [], []
+
+    container.security_status_source = cast(Any, StatusHistory())
+    result = handler(job)
+
+    assert isinstance(result, JobContinuation)
+    assert requested_ranges == [(date(1990, 1, 1), date(2026, 9, 28))]
+    assert state["security_status_start_day"] == "1990-01-01"
+    assert state["page"] == 2
+    assert "security-status-history:v2" not in container.collection_checkpoints
+    assert state["full_history_plan_version"] == 6
+
+
+def test_full_history_plan_upgrade_preserves_existing_status_page_cursor():
+    container, _, registry, job = setup_collection()
+    job.job_type = "market-data-history-backfill"
+    handler = registry.get(job.job_type)
+    handler(job)
+    state = job.payload["collection"]
+    state.update(
+        unit=2,
+        page=3,
+        last_symbol="000019",
+        security_status_start_day="1990-01-01",
+        full_history_plan_version=5,
+    )
+    requested_symbols = []
+
+    class StatusHistory:
+        def page(self, symbols, *_args):
+            requested_symbols.extend(symbols)
+            return [], []
+
+    container.security_status_source = cast(Any, StatusHistory())
+    result = handler(job)
+
+    assert isinstance(result, JobContinuation)
+    assert requested_symbols == [f"{code:06d}" for code in range(20, 30)]
+    assert state["page"] == 4
+    assert state["security_status_start_index"] == 30
+    assert state["last_symbol"] == "000029"
+    assert state["full_history_plan_version"] == 6
+
+
+def test_full_history_retries_failed_status_symbols_before_persisting_batch():
+    container, _, registry, job = setup_collection()
+    job.job_type = "market-data-history-backfill"
+    handler = registry.get(job.job_type)
+    handler(job)
+    state = job.payload["collection"]
+    state["unit"] = units(date(2026, 9, 28), full_history=True).index(
+        {"dataset": "security-status-history", "period": ""}
+    )
+    calls = []
+
+    class StatusHistory:
+        def page(self, symbols, *_args):
+            symbols = list(symbols)
+            calls.append(symbols)
+            if len(calls) == 1:
+                return [], [{"symbol": symbols[0], "message": "temporary timeout"}]
+            return (
+                [
+                    {
+                        "record_key": "status-history-retried",
+                        "symbol": symbols[0],
+                        "status": "active",
+                        "is_st": False,
+                        "effective_day": "1990-01-01",
+                        "available_at": "1990-01-01T08:55:00+08:00",
+                        "availability_basis": "effective_date_reconstruction",
+                    }
+                ],
+                [],
+            )
+
+    container.security_status_source = cast(Any, StatusHistory())
+    result = handler(job)
+
+    assert isinstance(result, JobContinuation)
+    assert len(calls[0]) == 10
+    assert calls[1] == [calls[0][0]]
+    assert state["records"] == 1
+    assert state["failed_count"] == 0
+    assert not state["failed"]
+
+
+def test_indicator_page_size_upgrade_restarts_only_the_in_progress_report_period():
+    container, _, registry, job = setup_collection()
+    job.job_type = "market-data-history-backfill"
+    handler = registry.get(job.job_type)
+    handler(job)
+    state = job.payload["collection"]
+    work = units(date(2026, 9, 28), full_history=True)
+    indicator_index = work.index({"dataset": "financial-indicators", "period": "2026-03-31"})
+    state.update(
+        unit=indicator_index,
+        page=10,
+        expected=5946,
+        pages=12,
+        matched=4494,
+        page_fingerprints=["old-page-fingerprint"],
+        page_last_code="603938",
+        full_history_plan_version=5,
+    )
+    calls = []
+
+    class Bulk:
+        def page(self, dataset, period, page, _symbols):
+            calls.append((dataset, period, page))
+            return [], 2, 6000
+
+    container.financial_bulk = cast(Any, Bulk())
+    result = handler(job)
+
+    assert isinstance(result, JobContinuation)
+    assert calls == [("financial-indicators", "2026-03-31", 1)]
+    assert state["page"] == 2
+    assert state["full_history_plan_version"] == 6
+    assert state["expected"] == 6000
+    assert state["matched"] == 0
+    assert state["page_fingerprints"] == []
+
+
+def test_old_completed_financial_reports_skip_before_ninety_day_refresh():
     container, calls, registry, job = setup_collection()
     handler = registry.get(job.job_type)
     handler(job)
     work = units(date(2026, 9, 28))
-    index = next(
-        i
-        for i, unit in enumerate(work)
-        if unit == {"dataset": "balance-sheets", "period": "2024-12-31"}
-    )
-    job.payload["collection"]["unit"] = index
+    fast_work = units(date(2026, 9, 28), incremental=True)
+    assert {"dataset": "balance-sheets", "period": "2024-12-31"} not in fast_work
     checkpoint = {
-        "completed_at": (container.authentication.clock.now() - timedelta(days=90)).isoformat()
+        "completed_at": (container.authentication.clock.now() - timedelta(days=89)).isoformat()
     }
-    container.collection_checkpoints["balance-sheets:2024-12-31"] = checkpoint.copy()
+    checkpoint_key = "balance-sheets:2024-12-31:pit-v11"
+    container.collection_checkpoints[checkpoint_key] = checkpoint.copy()
+    job.payload["collection"]["unit"] = len(work) - 1
     handler(job)
-    assert job.payload["collection"]["unit"] == index + 1
-    assert container.collection_checkpoints["balance-sheets:2024-12-31"] == checkpoint
-    assert len(calls) == 1
+    assert not any(dataset == "balance-sheets" for dataset, _ in calls)
+    assert container.collection_checkpoints[checkpoint_key] == checkpoint
+
+
+def test_incremental_plan_only_contains_the_four_latest_report_periods():
+    day = date(2026, 9, 28)
+    complete = units(day)
+    incremental = units(day, incremental=True)
+    report_periods = sorted({unit["period"] for unit in incremental if unit["period"]})
+
+    assert len(report_periods) == 4
+    assert report_periods == ["2025-09-30", "2025-12-31", "2026-03-31", "2026-06-30"]
+    assert len(incremental) < len(complete)
+    assert {"dataset": "security-status-history", "period": ""} in incremental
+
+
+def test_legacy_nightly_cursor_moves_to_the_next_unit_in_the_bounded_plan():
+    container, _, registry, job = setup_collection()
+    handler = registry.get(job.job_type)
+    handler(job)
+    legacy_work = units(date(2026, 9, 28))
+    fast_work = units(date(2026, 9, 28), incremental=True)
+    legacy_cursor = legacy_work.index({"dataset": "balance-sheets", "period": "2025-03-31"})
+    next_fast_unit = fast_work.index({"dataset": "trading-status", "period": ""})
+
+    job.payload["collection"].update(unit=legacy_cursor, page=4)
+    job.payload["collection"].pop("incremental_plan_version")
+    handler(job)
+
+    state = job.payload["collection"]
+    assert state["incremental_plan_version"] == 1
+    assert state["unit"] == next_fast_unit + 1
+    assert state["page"] == 1
 
 
 def test_retired_daily_slot_skips_old_cursor_without_network_or_gap_scan():
@@ -64,7 +284,9 @@ def test_retired_daily_slot_skips_old_cursor_without_network_or_gap_scan():
     handler(job)
     state = job.payload["collection"]
     index = next(
-        i for i, unit in enumerate(units(date(2026, 9, 28))) if unit["dataset"] == "daily-bars"
+        i
+        for i, unit in enumerate(units(date(2026, 9, 28), incremental=True))
+        if unit["dataset"] == "daily-bars"
     )
     state.update(unit=index, last_symbol="000008", retries=2)
 
@@ -126,7 +348,7 @@ def test_bulk_pages_resume_without_repeating_previous_page_and_checkpoint_histor
     assert [row[2] for row in seen] == [1, 2]
     assert len(seen[0][3]) == 41
     assert job.payload["collection"]["unit"] == 3
-    assert "balance-sheets:2026-06-30" in container.collection_checkpoints
+    assert "balance-sheets:2026-06-30:pit-v11" in container.collection_checkpoints
     assert not container.jobs.list_all()
 
 
@@ -146,7 +368,7 @@ def test_failed_unit_backs_off_three_times_then_other_datasets_continue():
     handler(job)
     state = job.payload["collection"]
     assert state["unit"] == 1 and len(state["failed"]) == 1
-    state["unit"] = len(units(date(2026, 9, 28)))
+    state["unit"] = len(units(date(2026, 9, 28), incremental=True))
     with pytest.raises(AcquisitionFailed):
         handler(job)
     assert not container.jobs.list_all()
@@ -179,7 +401,7 @@ def test_old_daily_failures_are_retired_but_financial_failures_remain():
         {"dataset": "income-statements"},
     ]
     state["failed_count"] = 2
-    state["unit"] = len(units(date(2026, 9, 28)))
+    state["unit"] = len(units(date(2026, 9, 28), incremental=True))
     with pytest.raises(AcquisitionFailed):
         handler(job)
     assert state["failed"] == [{"dataset": "income-statements"}]
@@ -205,7 +427,7 @@ def test_repeated_provider_page_cannot_complete_the_dataset():
     handler(job)
     assert job.payload["collection"]["page"] == 2
     assert job.payload["collection"]["retries"] == 1
-    assert "balance-sheets:2026-06-30" not in container.collection_checkpoints
+    assert "balance-sheets:2026-06-30:pit-v11" not in container.collection_checkpoints
 
 
 def test_cross_day_collection_does_not_discard_current_snapshot_as_future_data():
@@ -216,7 +438,9 @@ def test_cross_day_collection_does_not_discard_current_snapshot_as_future_data()
     handler(job)
     state = job.payload["collection"]
     state["unit"] = next(
-        i for i, unit in enumerate(units(date(2026, 9, 28))) if unit["dataset"] == "market-values"
+        i
+        for i, unit in enumerate(units(date(2026, 9, 28), incremental=True))
+        if unit["dataset"] == "market-values"
     )
     clock = cast(FixedClock, container.authentication.clock)
     clock.advance(timedelta(days=2))
@@ -230,7 +454,7 @@ def test_business_upgrade_resets_legacy_stock_cursor_then_resumes_pages_without_
     handler = registry.get(job.job_type)
     handler(job)
     state = job.payload["collection"]
-    work = units(date(2026, 9, 28))
+    work = units(date(2026, 9, 28), incremental=True)
     index = next(i for i, unit in enumerate(work) if unit["dataset"] == "business-compositions")
     state.update(unit=index, last_symbol="000025", retries=2)
     seen = []
@@ -259,18 +483,23 @@ def test_business_upgrade_resets_legacy_stock_cursor_then_resumes_pages_without_
     }
     handler(job)
     assert state["page"] == 2 and state["last_symbol"] == ""
-    assert f"business-compositions:{work[index]['period']}" not in container.collection_checkpoints
+    assert (
+        f"business-compositions:{work[index]['period']}:pit-v11"
+        not in container.collection_checkpoints
+    )
     handler(job)
     assert [item[2] for item in seen] == [1, 2]
     assert state["unit"] == index + 1
-    assert f"business-compositions:{work[index]['period']}" in container.collection_checkpoints
+    assert (
+        f"business-compositions:{work[index]['period']}:pit-v11" in container.collection_checkpoints
+    )
     assert len(calls) == 1  # 仅初始化时的交易日历，未调用逐股同步。
     assert not container.jobs.list_all()
 
 
 @pytest.mark.parametrize(
     ("period", "age", "should_fetch"),
-    [("2024-12-31", 400, False), ("2026-06-30", 29, False), ("2026-06-30", 31, True)],
+    [("2025-09-30", 29, False), ("2026-06-30", 29, False), ("2026-06-30", 31, True)],
 )
 def test_business_refresh_uses_period_checkpoints_and_thirty_day_recent_ttl(
     period, age, should_fetch
@@ -279,10 +508,10 @@ def test_business_refresh_uses_period_checkpoints_and_thirty_day_recent_ttl(
     handler = registry.get(job.job_type)
     handler(job)
     state = job.payload["collection"]
-    state["unit"] = units(date(2026, 9, 28)).index(
+    state["unit"] = units(date(2026, 9, 28), incremental=True).index(
         {"dataset": "business-compositions", "period": period}
     )
-    container.collection_checkpoints[f"business-compositions:{period}"] = {
+    container.collection_checkpoints[f"business-compositions:{period}:pit-v11"] = {
         "completed_at": (container.authentication.clock.now() - timedelta(days=age)).isoformat()
     }
     seen = []
@@ -297,12 +526,94 @@ def test_business_refresh_uses_period_checkpoints_and_thirty_day_recent_ttl(
     assert bool(seen) == should_fetch
 
 
+@pytest.mark.parametrize(
+    ("age", "should_fetch"), [(30, False), (89, False), (90, True), (400, True)]
+)
+def test_financial_historical_checkpoint_refreshes_quarterly(age, should_fetch):
+    container, _, registry, job = setup_collection()
+    handler = registry.get(job.job_type)
+    handler(job)
+    state = job.payload["collection"]
+    period = "2025-12-31"
+    dataset = "financial-indicators"
+    state["unit"] = units(date(2026, 9, 28), incremental=True).index(
+        {"dataset": dataset, "period": period}
+    )
+    container.collection_checkpoints[f"{dataset}:{period}:pit-v11"] = {
+        "completed_at": (container.authentication.clock.now() - timedelta(days=age)).isoformat()
+    }
+    seen = []
+
+    class Bulk:
+        def page(self, *args):
+            seen.append(args)
+            return [], 0, 0
+
+    container.financial_bulk = Bulk()
+    handler(job)
+    assert bool(seen) == should_fetch
+
+
+def test_explicit_full_history_ignores_recent_financial_checkpoints():
+    container, _, registry, job = setup_collection()
+    job.job_type = "market-data-history-backfill"
+    handler = registry.get(job.job_type)
+    handler(job)
+    day = date(2026, 9, 28)
+    work = units(day, full_history=True)
+    index = work.index({"dataset": "balance-sheets", "period": "2010-12-31"})
+    key = "balance-sheets:2010-12-31:pit-v11"
+    container.collection_checkpoints[key] = {
+        "completed_at": container.authentication.clock.now().isoformat()
+    }
+    job.payload["collection"].update(unit=index, page=1, last_symbol="")
+    seen = []
+
+    class Bulk:
+        def page(self, dataset, period, page, _symbols):
+            seen.append((dataset, period, page))
+            return [], 0, 0
+
+    container.financial_bulk = Bulk()
+    handler(job)
+
+    assert seen == [("balance-sheets", "2010-12-31", 1)]
+
+
+def test_full_history_skips_recent_complete_security_status_checkpoint():
+    container, calls, registry, job = setup_collection()
+    job.job_type = "market-data-history-backfill"
+    handler = registry.get(job.job_type)
+    handler(job)
+    day = date(2026, 9, 28)
+    index = units(day, full_history=True).index(
+        {"dataset": "security-status-history", "period": ""}
+    )
+    container.collection_checkpoints["security-status-history:v2"] = {
+        "completed_at": container.authentication.clock.now().isoformat(),
+        "completed_through": day.isoformat(),
+    }
+    state = job.payload["collection"]
+    state.update(unit=index, page=1, last_symbol="")
+
+    class NoFetch:
+        def page(self, *_args):
+            pytest.fail("fresh checkpoint should skip status fetch")
+
+    container.security_status_source = cast(Any, NoFetch())
+
+    result = handler(job)
+
+    assert isinstance(result, JobContinuation)
+    assert state["unit"] == index + 1
+
+
 def test_failed_business_page_does_not_checkpoint_and_continues_other_report_periods():
     container, _, registry, job = setup_collection()
     handler = registry.get(job.job_type)
     handler(job)
     state = job.payload["collection"]
-    work = units(date(2026, 9, 28))
+    work = units(date(2026, 9, 28), incremental=True)
     index = next(i for i, unit in enumerate(work) if unit["dataset"] == "business-compositions")
     state["unit"] = index
 
@@ -314,5 +625,8 @@ def test_failed_business_page_does_not_checkpoint_and_continues_other_report_per
     for _ in range(3):
         handler(job)
     assert state["unit"] == index + 1
-    assert f"business-compositions:{work[index]['period']}" not in container.collection_checkpoints
+    assert (
+        f"business-compositions:{work[index]['period']}:pit-v11"
+        not in container.collection_checkpoints
+    )
     assert state["failed"][0]["period"] == work[index]["period"]

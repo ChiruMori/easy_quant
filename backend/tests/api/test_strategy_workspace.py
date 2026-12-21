@@ -1,4 +1,4 @@
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -198,6 +198,51 @@ def test_unsaved_quick_test_creates_no_version_and_erases_temporary_code(failed)
     assert result["code_snapshot_saved"] is False
     assert "source_code" not in result
     assert container.state.strategies.definitions == {}
+
+
+def test_quick_test_mock_mode_does_not_read_real_market_storage(monkeypatch):
+    client, container, headers = _client_and_container()
+    source = (
+        "def before_market(context, parameters):\n"
+        " print(len(context.universe()))\n return []\n"
+        "def on_market(context, parameters):\n return []\n"
+        "def after_market(context, parameters):\n return []"
+    )
+    for method in (
+        "list_trading_days",
+        "list_runtime_bars",
+        "list_records",
+        "list_instruments",
+    ):
+        monkeypatch.setattr(
+            container.market_data,
+            method,
+            Mock(side_effect=AssertionError(f"Mock mode accessed real {method}")),
+        )
+
+    response = client.post(
+        "/api/v1/strategies/quick-test",
+        headers=headers,
+        json={
+            "source_code": source,
+            "trading_day": "2026-09-29",
+            "allow_mock": True,
+        },
+    )
+    assert response.status_code == 202
+    _run_worker_once(container)
+
+    result = client.get(
+        f"/api/v1/strategies/quick-tests/{response.get_json()['data']['id']}"
+    ).get_json()["data"]
+    assert result["status"] == "succeeded", result.get("error")
+    assert result["phase_results"][0]["stdout"] == "24\n"
+    assert result["mock_usage"][0]["factor"] == "quick_test.data"
+    assert result["mock_usage"][0]["datasets"] == [
+        "corporate-actions",
+        "daily-bars",
+        "security-status",
+    ]
 
 
 def test_queued_quick_test_uses_editor_content_and_leaves_state_and_saved_code_unchanged():

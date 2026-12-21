@@ -4,6 +4,8 @@ import json
 from decimal import Decimal
 from math import ceil
 
+import httpx
+
 BASE = "https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center."
 
 
@@ -14,7 +16,11 @@ class SinaMarketSource:
         self.client = client
 
     def _get(self, method, params):
-        response = self.client.get(BASE + method, params=params)
+        try:
+            response = self.client.get(BASE + method, params=params)
+        except httpx.TransportError:
+            # 客户端对每次请求限频。重试当前页，保留已经校验的分页。
+            response = self.client.get(BASE + method, params=params)
         response.raise_for_status()
         return response.json(parse_float=Decimal)
 

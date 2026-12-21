@@ -20,6 +20,7 @@ from easy_quant.application.services.live_corporate_actions import (
 )
 from easy_quant.application.services.recommendation_actions import actual_portfolio
 from easy_quant.domain.market_data.corporate_actions import DATASET, POLICY
+from easy_quant.domain.market_data.research_actions import TDX_PRICE_DATASET
 from easy_quant.domain.shared.errors import NotFoundError, StateConflictError, ValidationError
 from easy_quant.domain.strategies.entities import StrategyDefinition, StrategyVersion
 from easy_quant.infrastructure.imports.tdx_corporate_actions import (
@@ -30,6 +31,52 @@ from easy_quant.infrastructure.persistence.repositories.runtime import InMemoryM
 from easy_quant.strategy_api.context import RuntimeContext
 from tests.fakes.corporate_action_fixture import AS_OF, bar, coverage, event
 from tests.fakes.platform import make_test_container
+
+
+def test_runtime_snapshot_can_limit_records_to_the_requested_symbols():
+    class BulkStore(InMemoryMarketDataStore):
+        def list_records_for_symbols(self, dataset_keys, symbols, *, record_kinds_by_dataset=None):
+            wanted = set(symbols)
+            result = {dataset: [] for dataset in dataset_keys}
+            for (dataset, _), row in self.market_records.items():
+                kinds = (record_kinds_by_dataset or {}).get(dataset)
+                if (
+                    dataset in result
+                    and row.get("symbol") in wanted
+                    and (kinds is None or row.get("record_kind") in kinds)
+                ):
+                    result[dataset].append(row)
+            return result
+
+    store = BulkStore({}, {}, set())
+    included = event()
+    excluded = event(symbol="000002", event_id="000002:2026-09-22")
+    candidate = {
+        "record_key": "candidate-000001",
+        "symbol": "000001",
+        "record_kind": "candidate",
+        "price_event_candidate": True,
+    }
+    store.market_records[(DATASET, included["record_key"])] = included
+    store.market_records[(DATASET, excluded["record_key"])] = excluded
+    store.market_records[(DATASET, candidate["record_key"])] = candidate
+    store.market_records[(TDX_PRICE_DATASET, "price-000001")] = {
+        "record_key": "price-000001",
+        "symbol": "000001",
+        "record_kind": "tdx_price_publication",
+    }
+    store.market_records[("tdx-equity-checks", "equity-000002")] = {
+        "record_key": "equity-000002",
+        "symbol": "000002",
+        "record_kind": "equity_check",
+    }
+
+    snapshot = runtime_snapshot(store, {"000001"}, include_candidates=False)
+
+    assert {row["record_key"] for row in snapshot["corporate_actions"]} == {
+        included["record_key"],
+        "price-000001",
+    }
 
 
 def test_import_dry_run_immutable_retry_and_no_guessed_coverage():
@@ -137,7 +184,11 @@ def test_compound_event_volume_and_vwap_use_distinct_adjustments():
 def test_real_backtest_accounts_for_dividends_and_symbol_performance(fixed_now, published):
     container = make_test_container()
     row = event(available_at=published)
-    container.market_data.upsert_records(DATASET, [row, coverage(row)])
+    unrelated = event(symbol="000002", event_id="000002:2026-09-22", available_at=published)
+    unrelated_coverage = {**coverage(unrelated), "record_key": "fixture-coverage-000002"}
+    container.market_data.upsert_records(
+        DATASET, [row, coverage(row), unrelated, unrelated_coverage]
+    )
     container.market_data.upsert_bars([bar(), *[bar(f"2026-09-{d}", "9") for d in (22, 23, 24)]])
     source = """def before_market(c,p):
     if c.data['trading_day']=='2026-09-21':
@@ -172,6 +223,8 @@ def after_market(c,p):
     assert run["periods"][-1]["cash"] == "100.00"
     assert Decimal(run["symbol_performance"][0]["profit"]) == 0
     assert run["corporate_action_snapshot"] and run["assumptions"]["corporate_actions_sha256"]
+    assert {item["symbol"] for item in run["corporate_action_snapshot"]} == {"000001"}
+    assert run["corporate_action_snapshot_record_count"] >= len(run["corporate_action_snapshot"])
 
 
 def test_decision_snapshot_excludes_future_economic_versions_and_orders_late_bars():

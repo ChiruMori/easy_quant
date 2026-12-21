@@ -107,6 +107,87 @@ def test_industry_universe_includes_known_new_listing_without_price_history():
     assert RuntimeContext(data).securities("801010") == ["new"]
 
 
+def test_universe_uses_decision_time_status_snapshot_without_per_symbol_library_calls():
+    data = {
+        "universe": [],
+        "trading_day": "2026-09-29",
+        "decision_at": "2026-09-29T01:00:00+00:00",
+        "records": {
+            "security-status": {
+                "000001": [
+                    {
+                        "symbol": "000001",
+                        "status": "active",
+                        "available_at": "2026-09-28T14:00:00+00:00",
+                    },
+                    {
+                        "symbol": "000001",
+                        "status": "delisted",
+                        "available_at": "2026-09-29T00:00:00+00:00",
+                    },
+                ],
+                "000002": [
+                    {
+                        "symbol": "000002",
+                        "status": "active",
+                        "available_at": "2026-09-28T14:00:00+00:00",
+                    }
+                ],
+                "000003": [
+                    {
+                        "symbol": "000003",
+                        "status": "suspended",
+                        "available_at": "2026-09-28T14:00:00+00:00",
+                    }
+                ],
+            }
+        },
+    }
+    context = RuntimeContext(data)
+
+    def unexpected_library_call(*_args, **_kwargs):
+        raise AssertionError("universe must use its decision-time status snapshot")
+
+    context.library = unexpected_library_call
+
+    assert context.universe() == ["000002"]
+
+
+def test_record_map_returns_only_host_supplied_decision_time_rows():
+    row = {"symbol": "000001", "available_at": "2026-09-21T08:30:00+00:00"}
+    context = RuntimeContext({"records": {"financial-indicators": {"000001": [row]}}})
+
+    assert context.record_map("financial-indicators") == {"000001": [row]}
+
+
+def test_record_map_applies_a_bounded_annual_report_window():
+    records = [
+        {
+            "symbol": "000001",
+            "report_period": f"{year}-12-31",
+            "available_at": "2026-09-21T08:30:00+00:00",
+        }
+        for year in range(2018, 2027)
+    ]
+    context = RuntimeContext(
+        {
+            "trading_day": "2026-09-21",
+            "records": {"financial-indicators": {"000001": records}},
+        }
+    )
+
+    filtered = context.record_map("financial-indicators", annual_years=3)["000001"]
+
+    assert [row["report_period"] for row in filtered] == [
+        "2021-12-31",
+        "2022-12-31",
+        "2023-12-31",
+        "2024-12-31",
+        "2025-12-31",
+        "2026-12-31",
+    ]
+
+
 def test_live_subprocess_quotes_only_requested_symbols_and_caches(fixed_now):
     source = """def on_market(c,p):
     print(c.quotes(['000001', '600001']))

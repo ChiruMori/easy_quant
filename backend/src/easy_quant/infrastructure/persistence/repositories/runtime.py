@@ -11,8 +11,20 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, cast
 
-from sqlalchemy import Table, case, delete, func, literal, or_, select, tuple_, union_all
+from sqlalchemy import (
+    Table,
+    case,
+    delete,
+    func,
+    literal,
+    or_,
+    select,
+    tuple_,
+    union_all,
+    update,
+)
 from sqlalchemy.dialects.mysql import insert
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
 from easy_quant.domain.market_data.fundamentals import FINANCIAL_DATASETS
@@ -415,14 +427,32 @@ class InMemoryMarketDataStore:
     ) -> int:
         overwritten = 0
         if dataset_key == "security-status":
-            latest = self.latest_records(dataset_key, sorted({row["symbol"] for row in rows}))
+            historical_rebuild = all(
+                row.get("availability_basis") == "effective_date_reconstruction" for row in rows
+            )
+            latest = (
+                {}
+                if historical_rebuild
+                else self.latest_records(dataset_key, sorted({row["symbol"] for row in rows}))
+            )
             changed = []
             for row in rows:
-                if row["symbol"] in latest and same_status(latest[row["symbol"]], row):
+                is_reconstructed_history = (
+                    row.get("availability_basis") == "effective_date_reconstruction"
+                )
+                if (
+                    row["symbol"] in latest
+                    and same_status(latest[row["symbol"]], row)
+                    and not is_reconstructed_history
+                ):
                     overwritten += 1
                 else:
                     changed.append(row)
-                    latest[row["symbol"]] = row
+                    previous = latest.get(row["symbol"])
+                    if previous is None or datetime.fromisoformat(
+                        row["available_at"]
+                    ) >= datetime.fromisoformat(previous["available_at"]):
+                        latest[row["symbol"]] = row
             rows = changed
         for row in rows:
             key = str(row["record_key"])
@@ -434,13 +464,63 @@ class InMemoryMarketDataStore:
                 self.market_records[(dataset_key, key)] = row
         return overwritten
 
+    def correct_record_availability(self, dataset_key, row, previous_available_at):
+        key = (dataset_key, str(row["record_key"]))
+        previous = self.market_records.get(key)
+        if (
+            previous is None
+            or datetime.fromisoformat(str(previous["available_at"])) != previous_available_at
+        ):
+            return None
+        corrected = {
+            **row,
+            "pit_time_correction": {
+                "previous_available_at": str(previous["available_at"]),
+                "previous_availability_basis": previous.get("availability_basis"),
+                "previous_fetched_at": previous.get("fetched_at"),
+                "corrected_at": row["fetched_at"],
+            },
+        }
+        self.market_records[key] = corrected
+        return corrected
+
+    def correct_record_availabilities(self, dataset_key, rows):
+        corrected = []
+        for row in rows:
+            previous_available_at = datetime.fromisoformat(row["previous_available_at"])
+            value = self.correct_record_availability(
+                dataset_key,
+                {key: item for key, item in row.items() if key != "previous_available_at"},
+                previous_available_at,
+            )
+            if value is None:
+                return None
+            corrected.append(value)
+        return corrected
+
     def has_records(self, dataset: str):
         return any(key[0] == dataset for key in self.market_records)
 
+    def has_records_as_of(self, dataset: str, as_of: datetime) -> bool:
+        return any(
+            key[0] == dataset and datetime.fromisoformat(str(row["available_at"])) <= as_of
+            for key, row in self.market_records.items()
+        )
+
     def latest_records(self, dataset: str, symbols: list[str]):
         latest = {}
-        for row in self.list_records(dataset):
-            if row["symbol"] in symbols:
+        rows = [
+            row
+            for (record_dataset, _), row in self.market_records.items()
+            if record_dataset == dataset
+        ]
+        for row in rows:
+            previous = latest.get(row["symbol"])
+            if row["symbol"] in symbols and (
+                previous is None
+                or datetime.fromisoformat(row["available_at"])
+                >= datetime.fromisoformat(previous["available_at"])
+            ):
                 latest[row["symbol"]] = row
         return latest
 
@@ -457,7 +537,12 @@ class InMemoryMarketDataStore:
         return result
 
     def list_records(
-        self, dataset_key: str, symbol: str | None = None, *, as_of: datetime | None = None
+        self,
+        dataset_key: str,
+        symbol: str | None = None,
+        *,
+        as_of: datetime | None = None,
+        report_period_from: str | None = None,
     ):
         values = [
             row
@@ -465,6 +550,10 @@ class InMemoryMarketDataStore:
             if dataset == dataset_key
             and (symbol is None or row.get("symbol") == symbol)
             and (as_of is None or datetime.fromisoformat(row["available_at"]) <= as_of)
+            and (
+                report_period_from is None
+                or str(row.get("report_period") or "") >= report_period_from
+            )
         ]
 
         return status_changes(values) if dataset_key == "security-status" else values
@@ -1113,18 +1202,34 @@ class SqlAlchemyMarketDataStore:
     ) -> int:
         overwritten = 0
         if dataset_key == "security-status" and rows:
-            latest = self.latest_records(dataset_key, sorted({row["symbol"] for row in rows}))
+            historical_rebuild = all(
+                row.get("availability_basis") == "effective_date_reconstruction" for row in rows
+            )
+            latest = (
+                {}
+                if historical_rebuild
+                else self.latest_records(dataset_key, sorted({row["symbol"] for row in rows}))
+            )
             changed = []
             for row in rows:
                 prior = latest.get(row["symbol"])
-                if prior and same_status(prior, row):
+                is_reconstructed_history = (
+                    row.get("availability_basis") == "effective_date_reconstruction"
+                )
+                if prior and same_status(prior, row) and not is_reconstructed_history:
                     overwritten += 1
                 else:
                     changed.append(row)
-                    latest[row["symbol"]] = row
+                    if prior is None or datetime.fromisoformat(
+                        row["available_at"]
+                    ) >= datetime.fromisoformat(prior["available_at"]):
+                        latest[row["symbol"]] = row
             rows = changed
-        for offset in range(0, len(rows), 500):
-            batch = rows[offset : offset + 500]
+        # 新主营记录的多值 INSERT 在共享 MariaDB 上触发磁盘临时表耗尽。
+        # 实测三条可写入，四条及以上失败，因此限制每次 executemany 的行数。
+        batch_size = 3 if dataset_key == "business-compositions" else 500
+        for offset in range(0, len(rows), batch_size):
+            batch = rows[offset : offset + batch_size]
             keys = [str(item["record_key"]) for item in batch]
             if count_overwritten:
                 overwritten += int(
@@ -1165,11 +1270,94 @@ class SqlAlchemyMarketDataStore:
         self.session.commit()
         return overwritten
 
+    @idempotent_operation("market-records.correct-pit-availability")
+    def correct_record_availability(self, dataset_key, row, previous_available_at):
+        record_key = str(row["record_key"])
+        model = self.session.get(JsonMarketRecordModel, (dataset_key, record_key))
+        if model is None or model.available_at != previous_available_at:
+            self.session.rollback()
+            return None
+        previous = decode_record(model.payload_json)
+        corrected = {
+            **row,
+            "pit_time_correction": {
+                "previous_available_at": str(previous["available_at"]),
+                "previous_availability_basis": previous.get("availability_basis"),
+                "previous_fetched_at": previous.get("fetched_at"),
+                "corrected_at": row["fetched_at"],
+            },
+        }
+        result = cast(
+            CursorResult,
+            self.session.execute(
+                update(JsonMarketRecordModel)
+                .where(
+                    JsonMarketRecordModel.dataset_key == dataset_key,
+                    JsonMarketRecordModel.record_key == record_key,
+                    JsonMarketRecordModel.available_at == previous_available_at,
+                )
+                .values(
+                    payload_json=encode_record(corrected),
+                    available_at=datetime.fromisoformat(str(corrected["available_at"])),
+                ),
+            ),
+        )
+        if result.rowcount != 1:
+            self.session.rollback()
+            return None
+        self.session.commit()
+        return corrected
+
+    def correct_record_availabilities(self, dataset_key, rows):
+        Record = JsonMarketRecordModel
+        transaction_size = 50
+        for offset in range(0, len(rows), transaction_size):
+            batch = rows[offset : offset + transaction_size]
+            for row in batch:
+                record_key = str(row["record_key"])
+                corrected = {
+                    key: value for key, value in row.items() if key != "previous_available_at"
+                }
+                result = cast(
+                    Any,
+                    self.session.execute(
+                        update(Record)
+                        .where(
+                            Record.dataset_key == dataset_key,
+                            Record.record_key == record_key,
+                            Record.available_at
+                            == datetime.fromisoformat(str(row["previous_available_at"])),
+                        )
+                        .values(
+                            payload_json=encode_record(corrected),
+                            available_at=datetime.fromisoformat(str(row["available_at"])),
+                        )
+                    ),
+                )
+                if result.rowcount != 1:
+                    self.session.rollback()
+                    return None
+            self.session.commit()
+        return rows
+
     def has_records(self, dataset: str):
         return (
             self.session.scalar(
                 select(JsonMarketRecordModel.record_key)
                 .where(JsonMarketRecordModel.dataset_key == dataset)
+                .limit(1)
+            )
+            is not None
+        )
+
+    def has_records_as_of(self, dataset: str, as_of: datetime) -> bool:
+        return (
+            self.session.scalar(
+                select(JsonMarketRecordModel.record_key)
+                .where(
+                    JsonMarketRecordModel.dataset_key == dataset,
+                    JsonMarketRecordModel.available_at <= as_of,
+                )
                 .limit(1)
             )
             is not None
@@ -1214,22 +1402,35 @@ class SqlAlchemyMarketDataStore:
             "category",
             "item_name",
             "record_date",
+            "fetched_at",
+            "availability_basis",
         )
         fields = {
             name: func.nullif(
                 func.json_unquote(func.json_extract(Record.payload_json, f"$.{name}")), "null"
             ).label(name)
             for name in names
+            if name != "report_period"
         }
+        fields["report_period"] = Record.report_period.label("report_period")
         result = {}
         for offset in range(0, len(symbols), 100):
-            statement = select(
-                Record.symbol, Record.record_key, Record.available_at, *fields.values()
-            ).where(
-                Record.dataset_key == dataset_key, Record.symbol.in_(symbols[offset : offset + 100])
+            statement = (
+                select(Record.symbol, Record.record_key, Record.available_at, *fields.values())
+                .where(
+                    Record.dataset_key == dataset_key,
+                    Record.symbol.in_(symbols[offset : offset + 100]),
+                )
+                .with_hint(
+                    Record,
+                    "FORCE INDEX (ix_market_records_dataset_period_symbol)"
+                    if periods is not None
+                    else "FORCE INDEX (ix_market_records_symbol_dataset_at)",
+                    dialect_name="mysql",
+                )
             )
             if periods is not None:
-                statement = statement.where(func.coalesce(fields["report_period"], "").in_(periods))
+                statement = statement.where(Record.report_period.in_(periods))
             for record in self.session.execute(statement):
                 row = dict(record._mapping)
                 row["available_at"] = row["available_at"].isoformat()
@@ -1237,7 +1438,12 @@ class SqlAlchemyMarketDataStore:
         return result
 
     def list_records(
-        self, dataset_key: str, symbol: str | None = None, *, as_of: datetime | None = None
+        self,
+        dataset_key: str,
+        symbol: str | None = None,
+        *,
+        as_of: datetime | None = None,
+        report_period_from: str | None = None,
     ):
         statement = select(JsonMarketRecordModel).where(
             JsonMarketRecordModel.dataset_key == dataset_key
@@ -1246,6 +1452,8 @@ class SqlAlchemyMarketDataStore:
             statement = statement.where(JsonMarketRecordModel.symbol == symbol)
         if as_of is not None:
             statement = statement.where(JsonMarketRecordModel.available_at <= as_of)
+        if report_period_from is not None:
+            statement = statement.where(JsonMarketRecordModel.report_period >= report_period_from)
         rows = self.session.scalars(
             statement.order_by(
                 JsonMarketRecordModel.available_at, JsonMarketRecordModel.record_key
@@ -1254,6 +1462,64 @@ class SqlAlchemyMarketDataStore:
         values = [decode_record(row.payload_json) for row in rows]
         values = [row for row in values if symbol is None or row.get("symbol") == symbol]
         return status_changes(values) if dataset_key == "security-status" else values
+
+    def list_records_for_symbols(
+        self,
+        dataset_keys: Iterable[str],
+        symbols: Iterable[str],
+        *,
+        record_kinds_by_dataset: dict[str, set[str]] | None = None,
+    ) -> dict[str, list[dict[str, Any]]]:
+        datasets = sorted(set(dataset_keys))
+        wanted = sorted(set(symbols))
+        if not datasets or not wanted:
+            return {}
+
+        result: dict[str, list[dict[str, Any]]] = {dataset: [] for dataset in datasets}
+        for offset in range(0, len(wanted), 2000):
+            statement = (
+                select(JsonMarketRecordModel.dataset_key, JsonMarketRecordModel.payload_json)
+                .where(
+                    JsonMarketRecordModel.dataset_key.in_(datasets),
+                    JsonMarketRecordModel.symbol.in_(wanted[offset : offset + 2000]),
+                )
+                .execution_options(yield_per=500)
+            )
+            if record_kinds_by_dataset:
+                kind_filters = []
+                for dataset, kinds in record_kinds_by_dataset.items():
+                    if dataset in datasets:
+                        kind_filters.append(
+                            (JsonMarketRecordModel.dataset_key == dataset)
+                            & func.json_unquote(
+                                func.json_extract(
+                                    JsonMarketRecordModel.payload_json, "$.record_kind"
+                                )
+                            ).in_(kinds)
+                        )
+                unrestricted = set(datasets) - set(record_kinds_by_dataset)
+                if unrestricted:
+                    kind_filters.append(JsonMarketRecordModel.dataset_key.in_(unrestricted))
+                # 旧压缩行的 record_kind 位于压缩载荷中，MariaDB JSON_EXTRACT
+                # 无法看到它。先取回这类行，再解压后执行同一白名单过滤。
+                legacy_compressed = [
+                    (JsonMarketRecordModel.dataset_key == dataset)
+                    & func.json_contains_path(
+                        JsonMarketRecordModel.payload_json, "one", "$._compressed_v1"
+                    )
+                    & func.json_extract(JsonMarketRecordModel.payload_json, "$.record_kind").is_(
+                        None
+                    )
+                    for dataset in record_kinds_by_dataset
+                    if dataset in datasets
+                ]
+                statement = statement.where(or_(*kind_filters, *legacy_compressed))
+            for dataset, payload in self.session.execute(statement):
+                decoded = decode_record(payload)
+                allowed_kinds = (record_kinds_by_dataset or {}).get(str(dataset))
+                if allowed_kinds is None or decoded.get("record_kind") in allowed_kinds:
+                    result[str(dataset)].append(decoded)
+        return result
 
     def record_series(self, dataset: str, symbol: str, as_of: datetime):
         Record = JsonMarketRecordModel
@@ -1410,6 +1676,43 @@ class SqlAlchemyBacktestStore:
         )
 
     def save(
+        self, run: dict[str, Any], snapshot_payload: bytes | SnapshotSpool, *, commit: bool = True
+    ) -> None:
+        if self.status_sessions is not None:
+            last_error = None
+            for _attempt in range(2):
+                try:
+                    with self.status_sessions() as session:
+                        self._save_on_session(session, run, snapshot_payload, commit=commit)
+                    return
+                except Exception as error:
+                    last_error = error
+                    original = getattr(error, "orig", None)
+                    code = getattr(original, "args", (None,))[0]
+                    if _attempt == 0 and code in {2006, 2013, 2055}:
+                        continue
+                    raise
+            if last_error is not None:
+                raise last_error
+            return
+        self._save_on_session(self.session, run, snapshot_payload, commit=commit)
+
+    def _save_on_session(
+        self,
+        session: Session,
+        run: dict[str, Any],
+        snapshot_payload: bytes | SnapshotSpool,
+        *,
+        commit: bool = True,
+    ) -> None:
+        original_session = self.session
+        self.session = session
+        try:
+            self._save_rows(run, snapshot_payload, commit=commit)
+        finally:
+            self.session = original_session
+
+    def _save_rows(
         self, run: dict[str, Any], snapshot_payload: bytes | SnapshotSpool, *, commit: bool = True
     ) -> None:
         snapshot_id = str(run["snapshot_id"])

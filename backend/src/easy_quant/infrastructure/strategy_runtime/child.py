@@ -16,6 +16,7 @@ from typing import cast
 from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from easy_quant.domain.market_data.fundamentals import FINANCIAL_DATASETS
 from easy_quant.infrastructure.strategy_runtime.numeric_modules import numeric_importer
 from easy_quant.strategy_api.context import RuntimeContext
 from easy_quant.strategy_api.imports import validate_numeric_imports
@@ -85,6 +86,7 @@ def stream_main() -> None:
     price_days: dict[str, list[str]] = {}
     prices: dict[str, list[str]] = {}
     bars: dict[str, list[dict[str, object]]] = {}
+    visible_records: dict[str, dict[str, list[dict[str, object]]]] = {}
     strategy_state: dict[str, object] = {}
     corporate_actions: object = []
 
@@ -145,7 +147,49 @@ def stream_main() -> None:
             universe.update(
                 str(item) for item in cast(list[object], request.get("today_symbols", []))
             )
-        records = cast(dict[str, object], request.get("records", {}))
+        incoming_records = cast(dict[str, object], request.get("records", {}))
+        if request.get("records_delta") is True:
+            phase_records = cast(dict[str, object], incoming_records.get(phase, {}))
+            for dataset, symbols in phase_records.items():
+                if not isinstance(symbols, dict):
+                    continue
+                target_symbols = visible_records.setdefault(str(dataset), {})
+                for symbol, rows in symbols.items():
+                    if isinstance(rows, list):
+                        stored_rows = target_symbols.setdefault(str(symbol), [])
+                        if str(dataset) not in FINANCIAL_DATASETS:
+                            stored_rows.extend(rows)
+                            continue
+                        for row in rows:
+                            identity = (
+                                str(row.get("report_period", "")),
+                                str(row.get("statement_scope", "")),
+                                str(row.get("category", "")),
+                                str(row.get("item_name", "")),
+                                str(row.get("record_date", "")),
+                            )
+                            position = next(
+                                (
+                                    index
+                                    for index, previous in enumerate(stored_rows)
+                                    if (
+                                        str(previous.get("report_period", "")),
+                                        str(previous.get("statement_scope", "")),
+                                        str(previous.get("category", "")),
+                                        str(previous.get("item_name", "")),
+                                        str(previous.get("record_date", "")),
+                                    )
+                                    == identity
+                                ),
+                                None,
+                            )
+                            if position is None:
+                                stored_rows.append(row)
+                            else:
+                                stored_rows[position] = row
+            records = visible_records
+        else:
+            records = cast(dict[str, object], incoming_records.get(phase, {}))
         context = {
             "universe": sorted(universe),
             "prices": prices,
@@ -154,7 +198,7 @@ def stream_main() -> None:
             "trading_day": trading_day,
             "phase": phase,
             "current_prices": request.get("current_prices", {}) if phase == "on_market" else {},
-            "records": records.get(phase, {}),
+            "records": records,
             "positions": request.get("positions", {}),
             "cash": request.get("cash"),
             "costs": request.get("costs", {}),

@@ -50,8 +50,21 @@ def normalize_financial(dataset: str, symbol: str, row: dict, labels: dict | Non
     period = period_at[:10] if period_at else ""
     if dataset != "company-profiles" and not period:
         raise ValueError("财务响应缺少报告期")
+    if dataset == "dividend-plans":
+        has_implementation_dates = bool(
+            row.get("EX_DIVIDEND_DATE") and row.get("EQUITY_RECORD_DATE")
+        )
+        publication_value = (
+            row.get("NOTICE_DATE")
+            if has_implementation_dates
+            else row.get("PLAN_NOTICE_DATE") or row.get("NOTICE_DATE")
+        )
+    else:
+        # EITIME can be the vendor's later database-ingestion time for old
+        # reports. NOTICE_DATE is the filing date used for PIT visibility.
+        publication_value = row.get("NOTICE_DATE")
     published = source_time(
-        row.get("NOTICE_DATE") or row.get("published_at") or row.get("HOLD_NOTICE_DATE")
+        publication_value or row.get("published_at") or row.get("HOLD_NOTICE_DATE")
     )
     updated = source_time(row.get("UPDATE_DATE") or row.get("source_updated_at"))
     currency = str(row.get("CURRENCY") or row.get("currency") or "CNY")
@@ -109,6 +122,8 @@ def normalize_financial(dataset: str, symbol: str, row: dict, labels: dict | Non
                 progress=row.get("ASSIGN_PROGRESS"),
                 record_date=str(row.get("EQUITY_RECORD_DATE") or "")[:10],
                 ex_dividend_date=str(row.get("EX_DIVIDEND_DATE") or "")[:10],
+                plan_announced_at=source_time(row.get("PLAN_NOTICE_DATE")),
+                implementation_announced_at=source_time(row.get("NOTICE_DATE")),
             )
         cleaned = {}
         for key, value in row.items():

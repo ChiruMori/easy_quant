@@ -64,7 +64,7 @@ for (const width of [1440, 360]) {
     )
     await editor.press("Escape")
     await expect(page.getByRole("button", { name: "预览当前测试代码", exact: true })).toHaveCount(0)
-    await expect(page.getByRole("switch", { name: "允许 Mock 补足技术指标历史" })).toBeChecked()
+    await expect(page.getByRole("switch", { name: "使用全量确定性 Mock 数据" })).toBeChecked()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       width,
     )

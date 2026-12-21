@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from typing import cast
 
 import httpx
+from sqlalchemy import Table
 from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import Session
 
@@ -68,9 +69,22 @@ def test_financial_versions_project_only_metadata_and_current_period():
     result = store.list_record_versions("income-statements", ["000001"], periods=["2026-09-30"])
     assert result["000001"][0]["record_key"] == "hash"
     assert "payload_json" not in statements[0].selected_columns
+    assert "report_period" in statements[0].selected_columns
     compiled = statements[0].compile(dialect=mysql.dialect())
     assert ["2026-09-30"] in compiled.params.values()
-    assert "json_extract" in str(compiled)
+    assert "market_records.report_period IN" in str(compiled)
+    assert "FORCE INDEX (ix_market_records_dataset_period_symbol)" in str(compiled)
+
+
+def test_report_period_virtual_column_is_indexed_for_full_history_version_queries():
+    from easy_quant.infrastructure.persistence.models.market_data_records import (
+        JsonMarketRecordModel,
+    )
+
+    table = cast(Table, JsonMarketRecordModel.__table__)
+    assert table.c.report_period.computed is not None
+    assert "JSON_VALID" in str(table.c.report_period.computed.sqltext)
+    assert any(index.name == "ix_market_records_dataset_period_symbol" for index in table.indexes)
 
 
 def test_missing_bar_query_only_projects_missing_dates_and_does_not_load_calendar_or_ohlc():
@@ -149,7 +163,9 @@ def test_retired_daily_scope_skips_entire_universe_without_rescanning_or_waiting
     handler(job)
     state = job.payload["collection"]
     state["unit"] = next(
-        i for i, unit in enumerate(units(date(2026, 9, 28))) if unit["dataset"] == "daily-bars"
+        i
+        for i, unit in enumerate(units(date(2026, 9, 28), incremental=True))
+        if unit["dataset"] == "daily-bars"
     )
     now = container.authentication.clock.now()
     container.market_data.upsert_instruments([{"symbol": f"{i:06d}"} for i in range(250)])
@@ -167,7 +183,7 @@ def test_retired_daily_scope_skips_entire_universe_without_rescanning_or_waiting
     result = handler(job)
     assert isinstance(result, JobContinuation) and result.resume_at == now
     assert state["last_symbol"] == ""
-    assert units(date(2026, 9, 28))[state["unit"]]["dataset"] == "market-values"
+    assert units(date(2026, 9, 28), incremental=True)[state["unit"]]["dataset"] == "market-values"
     assert len(calls) == 1
     handler(job)
     assert calls[-1][0] == "market-values"
@@ -179,7 +195,7 @@ def test_skipping_fresh_history_does_not_extend_refresh_deadline():
     handler(job)
     handler(job)
     state = job.payload["collection"]
-    key = "balance-sheets:2026-06-30"
+    key = "balance-sheets:2026-06-30:pit-v11"
     previous = {
         "completed_at": (container.authentication.clock.now() - timedelta(hours=1)).isoformat()
     }
@@ -238,3 +254,41 @@ def test_request_budget_crosses_claims_releases_read_session_and_does_not_poll_d
     worker.run_once()
     assert requests[1] - requests[0] == timedelta(seconds=5)
     assert len(checks) == 2
+
+
+def test_full_history_queries_use_short_request_interval():
+    container = make_test_container()
+    clock = cast(FixedClock, container.authentication.clock)
+    registry = JobHandlerRegistry()
+    requests = []
+
+    class Sleeper:
+        def sleep(self, seconds):
+            clock.advance(timedelta(seconds=seconds))
+
+    def handler(job):
+        def send(request):
+            requests.append(clock.now())
+            return httpx.Response(200)
+
+        with httpx.Client(
+            transport=httpx.MockTransport(send), event_hooks={"request": [before_data_request]}
+        ) as client:
+            client.get("https://fixture.invalid/data")
+            client.get("https://fixture.invalid/data")
+        return {}
+
+    registry.register("market-data-history-backfill", handler)
+    container.jobs.enqueue(
+        Job(
+            "history",
+            "market-data-history-backfill",
+            "history",
+            {"collection": {"dataset_key": "balance-sheets"}},
+            clock.now(),
+        )
+    )
+    worker = Worker("w", container.jobs, registry, clock, Sleeper())
+
+    assert worker.run_once()
+    assert requests[1] - requests[0] == timedelta(milliseconds=250)

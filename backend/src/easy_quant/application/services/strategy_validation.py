@@ -137,10 +137,14 @@ def extract_factor_dependencies(source_code: str) -> set[str]:
         if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
             continue
         helpers = {
+            # universe() includes PIT security-status rows for new listings and
+            # excludes inactive securities, so backtests must snapshot this dataset.
+            "universe": {"security-status"},
             "security_info": {"security-status", "sw-industry-memberships"},
             "securities": {"sw-industry-memberships", "security-status"},
             "financials": {"financial-indicators"},
             "valuation": {"market-values"},
+            "corporate_actions": {"corporate-actions", "tdx-price-adjustments"},
         }
         datasets.update(helpers.get(node.func.attr, set()))
         if node.func.attr == "history":
@@ -150,6 +154,13 @@ def extract_factor_dependencies(source_code: str) -> set[str]:
             )
             if isinstance(dataset_node, ast.Constant) and isinstance(dataset_node.value, str):
                 datasets.add(dataset_node.value)
+        if (
+            node.func.attr == "record_map"
+            and node.args
+            and isinstance(node.args[0], ast.Constant)
+            and isinstance(node.args[0].value, str)
+        ):
+            datasets.add(node.args[0].value)
         if (
             node.func.attr not in {"factor", "library"}
             or not node.args
@@ -175,6 +186,38 @@ def extract_factor_dependencies(source_code: str) -> set[str]:
             if isinstance(dataset, str):
                 datasets.add(dataset)
     return datasets
+
+
+def extract_record_map_year_windows(source_code: str) -> dict[str, int]:
+    """Return literal record_map annual-report bounds declared by strategies."""
+    windows: dict[str, int] = {}
+    for node in ast.walk(ast.parse(source_code)):
+        if (
+            not isinstance(node, ast.Call)
+            or not isinstance(node.func, ast.Attribute)
+            or node.func.attr != "record_map"
+            or not node.args
+            or not isinstance(node.args[0], ast.Constant)
+            or not isinstance(node.args[0].value, str)
+        ):
+            continue
+        years = next(
+            (
+                keyword.value.value
+                for keyword in node.keywords
+                if keyword.arg == "annual_years"
+                and isinstance(keyword.value, ast.Constant)
+                and type(keyword.value.value) is int
+            ),
+            None,
+        )
+        if years is None:
+            continue
+        if not 1 <= years <= 20:
+            raise ValidationError("record_map annual_years 必须在 1 至 20 之间")
+        dataset = node.args[0].value
+        windows[dataset] = max(windows.get(dataset, 0), years)
+    return windows
 
 
 class PythonStrategyValidator:

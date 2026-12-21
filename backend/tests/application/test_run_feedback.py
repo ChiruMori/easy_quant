@@ -66,6 +66,19 @@ def setup_run(fixed_now, days):
             for day in days
         ]
     )
+    container.market_data.upsert_records(
+        "security-status",
+        [
+            {
+                "record_key": "security-status-000001",
+                "symbol": "000001",
+                "status": "active",
+                "is_st": False,
+                "listed_on": "2010-01-01",
+                "available_at": f"{days[0] - timedelta(days=1)}T15:00:00+08:00",
+            }
+        ],
+    )
     container.state.backtests["b"] = {
         "id": "b",
         "owner_id": "u",
@@ -136,6 +149,62 @@ def test_missing_coverage_fails_before_history_read_or_strategy(monkeypatch, fix
     assert error.value.details["missing_data"]
 
 
+def test_point_in_time_dependency_missing_at_start_fails_before_history_read(
+    monkeypatch, fixed_now
+):
+    from dataclasses import replace
+
+    days = [date(2025, 1, 1) + timedelta(days=index) for index in range(10)]
+    container = setup_run(fixed_now, days)
+    source = (
+        "def before_market(context, parameters):\n"
+        " context.library('fundamental.latest', symbol='000001', dataset='security-status')\n"
+        " context.corporate_actions('000001')\n"
+        " return []\n"
+        "def on_market(context, parameters):\n return []\n"
+        "def after_market(context, parameters):\n return []"
+    )
+    container.state.strategies.version_items["s"][0] = replace(
+        container.state.strategies.version_items["s"][0], source_code=source
+    )
+    container.market_data.market_records = {
+        key: row
+        for key, row in container.market_data.market_records.items()
+        if key[0] != "security-status"
+    }
+    container.market_data.upsert_records(
+        "security-status",
+        [
+            {
+                "record_key": "future-security-status",
+                "symbol": "000001",
+                "status": "active",
+                "is_st": False,
+                "available_at": "2026-01-01T00:00:00+00:00",
+            }
+        ],
+    )
+
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError("PIT 依赖预检应先于行情读取和策略执行")
+
+    monkeypatch.setattr(container.market_data, "iter_backtest_bars", forbidden)
+    monkeypatch.setattr(backtest_runtime, "StreamingStrategyRunner", forbidden)
+
+    with pytest.raises(StateConflictError, match="起始决策时点不可见") as error:
+        backtest_runtime.execute_backtest(container, "b")
+
+    assert error.value.details["missing_data"] == [
+        {
+            "dataset": "security-status",
+            "start_day": "2025-01-06",
+            "end_day": days[-1].isoformat(),
+            "reason": "决策时点没有可获知记录",
+        },
+    ]
+    assert "security-status" in str(error.value)
+
+
 @pytest.mark.parametrize("inside_interval", [False, True])
 def test_new_listing_does_not_require_prices_before_listing(fixed_now, inside_interval):
     days = [date(2026, 9, 1) + timedelta(days=index) for index in range(8)]
@@ -144,6 +213,19 @@ def test_new_listing_does_not_require_prices_before_listing(fixed_now, inside_in
     if inside_interval:
         container.market_data.upsert_instruments(
             [{"symbol": "000002", "listed_on": listing_days[0].isoformat()}]
+        )
+        container.market_data.upsert_records(
+            "security-status",
+            [
+                {
+                    "record_key": "security-status-000002",
+                    "symbol": "000002",
+                    "status": "active",
+                    "is_st": False,
+                    "listed_on": listing_days[0].isoformat(),
+                    "available_at": f"{listing_days[0]}T08:55:00+08:00",
+                }
+            ],
         )
     container.market_data.upsert_bars(
         [

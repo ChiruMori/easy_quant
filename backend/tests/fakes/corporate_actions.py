@@ -19,8 +19,10 @@ class VerifiedFixtureMarketStore(InMemoryMarketDataStore):
             [{"source": "fixture", "adjustment": "none", **row} for row in rows]
         )
 
-    def list_records(self, dataset_key, symbol=None, *, as_of=None):
-        records = super().list_records(dataset_key, symbol, as_of=as_of)
+    def list_records(self, dataset_key, symbol=None, *, as_of=None, report_period_from=None):
+        records = super().list_records(
+            dataset_key, symbol, as_of=as_of, report_period_from=report_period_from
+        )
         if dataset_key != "corporate-actions":
             return records
         certified = {row["symbol"] for row in records if row.get("record_kind") == "coverage"}

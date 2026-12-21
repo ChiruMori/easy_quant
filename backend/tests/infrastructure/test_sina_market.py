@@ -8,7 +8,9 @@ from easy_quant.domain.market_data.entities import SemanticRequest
 from easy_quant.infrastructure.data_sources.sina_market import SinaMarketSource
 
 
-@pytest.mark.parametrize("broken", [None, "duplicate", "short", "changed", "nonfinite"])
+@pytest.mark.parametrize(
+    "broken", [None, "duplicate", "short", "changed", "nonfinite", "transient"]
+)
 def test_sina_complete_paging_and_valuation_units(broken):
     calls = []
 
@@ -19,6 +21,8 @@ def test_sina_complete_paging_and_valuation_units(broken):
                 200, json="102" if broken == "changed" and len(calls) > 1 else "101"
             )
         page = int(request.url.params["page"])
+        if broken == "transient" and page == 2 and len(calls) == 3:
+            raise httpx.ConnectError("DNS", request=request)
         rows = [
             {
                 "code": f"{index:06d}",
@@ -40,14 +44,15 @@ def test_sina_complete_paging_and_valuation_units(broken):
 
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
         source = SinaMarketSource(client)
-        if broken:
+        if broken and broken != "transient":
             with pytest.raises(ValueError):
                 source.fetch(SemanticRequest("market-values", {}, "id"))
         else:
             rows = json.loads(source.fetch(SemanticRequest("market-values", {}, "id"))[0])["data"][
                 "diff"
             ]
-            assert len(rows) == 101 and len(calls) == 4
+            assert len(rows) == 101 and len(calls) == (5 if broken else 4)
+            assert sum(call.url.params.get("page") == "1" for call in calls) == 1
             assert (
                 rows[0]["market_cap"] == "1234567.890000"
                 and rows[0]["pe_ratio"] == "-4.5"

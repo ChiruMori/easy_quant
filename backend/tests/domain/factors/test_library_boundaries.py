@@ -4,6 +4,7 @@ from decimal import Decimal
 from easy_quant.application.services.strategy_validation import (
     extract_factor_dependencies,
     extract_history_trading_days,
+    extract_record_map_year_windows,
 )
 from easy_quant.domain.market_data.fundamentals import FINANCIAL_DATASETS
 from easy_quant.factors.context import FactorContext
@@ -76,6 +77,19 @@ def test_library_runtime_rejects_old_factor_data_route():
     assert extract_factor_dependencies(
         "context.library('fundamental.history', symbol='a', dataset='financial-indicators')"
     ) == {"financial-indicators"}
+    assert extract_factor_dependencies("for symbol in context.universe(): pass") == {
+        "security-status"
+    }
+    assert extract_factor_dependencies("records = context.record_map('financial-indicators')") == {
+        "financial-indicators"
+    }
+    assert extract_record_map_year_windows(
+        "records = context.record_map('financial-indicators', annual_years=5)"
+    ) == {"financial-indicators": 5}
+    assert extract_factor_dependencies("context.corporate_actions('a')") == {
+        "corporate-actions",
+        "tdx-price-adjustments",
+    }
 
 
 def test_saving_old_data_factor_calls_reports_library_migration():

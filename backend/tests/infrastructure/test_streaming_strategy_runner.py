@@ -114,6 +114,134 @@ def test_phase_protocol_rejects_out_of_order_hooks_and_keeps_history_isolation(f
     assert [result.stdout for result in (before, on, after)] == ["0\n", "0\n", "1\n"]
 
 
+def test_streaming_runner_accumulates_newly_visible_financial_record_deltas(fixed_now):
+    source = (
+        "def before_market(context, parameters):\n"
+        " print(len(context.library('fundamental.history', symbol='000001', "
+        "dataset='income-statements')))\n return []\n"
+        "def on_market(context, parameters):\n"
+        " print(len(context.library('fundamental.history', symbol='000001', "
+        "dataset='income-statements')))\n return []\n"
+        "def after_market(context, parameters):\n"
+        " print(len(context.library('fundamental.history', symbol='000001', "
+        "dataset='income-statements')))\n return []"
+    )
+    day = date(2026, 9, 21)
+    common = {
+        "expire_before": day,
+        "prior_before": [],
+        "prior_after": [],
+        "today_after": [],
+        "today_symbols": [],
+        "current_prices": {},
+        "positions": {},
+        "cash": "100",
+        "records_delta": True,
+    }
+    before_record = {
+        "symbol": "000001",
+        "report_period": "2025-12-31",
+        "statement_scope": "合并",
+        "currency": "CNY",
+        "available_at": "2026-09-21T08:30:00+00:00",
+    }
+    intraday_record = {
+        "symbol": "000001",
+        "report_period": "2026-06-30",
+        "statement_scope": "合并",
+        "currency": "CNY",
+        "available_at": "2026-09-21T10:00:00+00:00",
+    }
+    with StreamingStrategyRunner(_version(source, fixed_now), {}) as runner:
+        before = runner.run_phase(
+            day,
+            phase="before_market",
+            records={"before_market": {"income-statements": {"000001": [before_record]}}},
+            decision_at="2026-09-21T09:00:00+00:00",
+            **common,
+        )
+        intraday = runner.run_phase(
+            day,
+            phase="on_market",
+            records={"on_market": {"income-statements": {"000001": [intraday_record]}}},
+            decision_at="2026-09-21T12:00:00+00:00",
+            **common,
+        )
+        after = runner.run_phase(
+            day,
+            phase="after_market",
+            records={},
+            decision_at="2026-09-21T23:00:00+00:00",
+            **common,
+        )
+
+    assert all(result.status is StrategyRunStatus.SUCCEEDED for result in (before, intraday, after))
+    assert [result.stdout for result in (before, intraday, after)] == ["1\n", "2\n", "2\n"]
+
+
+def test_streaming_runner_replaces_financial_revision_by_logical_report(fixed_now):
+    source = (
+        "def before_market(context, parameters):\n"
+        " rows = context.record_map('income-statements')['000001']\n"
+        " print(rows[-1]['net_profit'])\n return []\n"
+        "def on_market(context, parameters):\n"
+        " rows = context.record_map('income-statements')['000001']\n"
+        " print(len(rows), rows[-1]['net_profit'])\n return []\n"
+        "def after_market(context, parameters):\n"
+        " rows = context.record_map('income-statements')['000001']\n"
+        " print(len(rows), rows[-1]['net_profit'])\n return []"
+    )
+    day = date(2026, 9, 21)
+    common = {
+        "expire_before": day,
+        "prior_before": [],
+        "prior_after": [],
+        "today_after": [],
+        "today_symbols": [],
+        "current_prices": {},
+        "positions": {},
+        "cash": "100",
+        "records_delta": True,
+    }
+    original = {
+        "symbol": "000001",
+        "report_period": "2025-12-31",
+        "statement_scope": "合并",
+        "available_at": "2026-09-21T08:30:00+00:00",
+        "net_profit": "10",
+    }
+    revision = {**original, "available_at": "2026-09-21T10:00:00+00:00", "net_profit": "12"}
+    with StreamingStrategyRunner(_version(source, fixed_now), {}) as runner:
+        before = runner.run_phase(
+            day,
+            phase="before_market",
+            records={"before_market": {"income-statements": {"000001": [original]}}},
+            decision_at="2026-09-21T09:00:00+00:00",
+            **common,
+        )
+        intraday = runner.run_phase(
+            day,
+            phase="on_market",
+            records={"on_market": {"income-statements": {"000001": [revision]}}},
+            decision_at="2026-09-21T12:00:00+00:00",
+            **common,
+        )
+        after = runner.run_phase(
+            day,
+            phase="after_market",
+            records={},
+            decision_at="2026-09-21T23:00:00+00:00",
+            **common,
+        )
+
+    assert all(result.status is StrategyRunStatus.SUCCEEDED for result in (before, intraday, after))
+    assert [result.stdout for result in (before, intraday, after)] == [
+        "10\n",
+        "1 12\n",
+        "1 12\n",
+    ]
+
+
 def test_single_phase_timeout_reaps_child(fixed_now):
     source = "def before_market(context, parameters):\n while True: pass"
     with StreamingStrategyRunner(_version(source, fixed_now), {}, timeout_seconds=1) as runner:

@@ -81,21 +81,6 @@ def main() -> int:
                     force_rebuild=args.force_rebuild,
                     progress=progress,
                 )
-                if args.apply:
-                    from types import SimpleNamespace
-
-                    from easy_quant.infrastructure.persistence.repositories.jobs import (
-                        SqlAlchemyJobRepository,
-                    )
-                    from easy_quant.worker.handlers.corporate_actions import (
-                        enqueue_equity_enrichment,
-                    )
-
-                    job = enqueue_equity_enrichment(
-                        SimpleNamespace(market_data=store, jobs=SqlAlchemyJobRepository(session)),
-                        now,
-                    )
-                    report["equity_job_id"] = job.id
             elif args.mode == "import":
                 report = import_manifest(
                     store, json.loads(args.input.read_text(encoding="utf-8")), now, apply=args.apply
