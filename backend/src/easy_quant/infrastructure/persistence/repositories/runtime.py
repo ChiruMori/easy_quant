@@ -537,7 +537,12 @@ class InMemoryMarketDataStore:
         return result
 
     def list_records(
-        self, dataset_key: str, symbol: str | None = None, *, as_of: datetime | None = None
+        self,
+        dataset_key: str,
+        symbol: str | None = None,
+        *,
+        as_of: datetime | None = None,
+        report_period_from: str | None = None,
     ):
         values = [
             row
@@ -545,6 +550,10 @@ class InMemoryMarketDataStore:
             if dataset == dataset_key
             and (symbol is None or row.get("symbol") == symbol)
             and (as_of is None or datetime.fromisoformat(row["available_at"]) <= as_of)
+            and (
+                report_period_from is None
+                or str(row.get("report_period") or "") >= report_period_from
+            )
         ]
 
         return status_changes(values) if dataset_key == "security-status" else values
@@ -1429,7 +1438,12 @@ class SqlAlchemyMarketDataStore:
         return result
 
     def list_records(
-        self, dataset_key: str, symbol: str | None = None, *, as_of: datetime | None = None
+        self,
+        dataset_key: str,
+        symbol: str | None = None,
+        *,
+        as_of: datetime | None = None,
+        report_period_from: str | None = None,
     ):
         statement = select(JsonMarketRecordModel).where(
             JsonMarketRecordModel.dataset_key == dataset_key
@@ -1438,6 +1452,8 @@ class SqlAlchemyMarketDataStore:
             statement = statement.where(JsonMarketRecordModel.symbol == symbol)
         if as_of is not None:
             statement = statement.where(JsonMarketRecordModel.available_at <= as_of)
+        if report_period_from is not None:
+            statement = statement.where(JsonMarketRecordModel.report_period >= report_period_from)
         rows = self.session.scalars(
             statement.order_by(
                 JsonMarketRecordModel.available_at, JsonMarketRecordModel.record_key

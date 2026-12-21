@@ -25,6 +25,7 @@ from easy_quant.application.services.run_profile import RunProfile
 from easy_quant.application.services.strategy_validation import (
     extract_factor_dependencies,
     extract_history_trading_days,
+    extract_record_map_year_windows,
 )
 from easy_quant.domain.backtesting.engine import PhasedBacktestSession
 from easy_quant.domain.backtesting.entities import BacktestConfig
@@ -115,6 +116,7 @@ def _execute_backtest(
     start_day = date.fromisoformat(str(payload["start_day"]))
     end_day = date.fromisoformat(str(payload["end_day"]))
     dependencies = extract_factor_dependencies(version.source_code)
+    record_map_year_windows = extract_record_map_year_windows(version.source_code)
     excluded = delisted_symbols(container.market_data)
     generic_missing = [
         dataset
@@ -260,7 +262,14 @@ def _execute_backtest(
             (
                 row
                 for row in container.market_data.list_records(
-                    dataset, as_of=datetime.combine(end_day, time.max, tzinfo=UTC)
+                    dataset,
+                    as_of=datetime.combine(end_day, time.max, tzinfo=UTC),
+                    report_period_from=(
+                        f"{max(1990, start_day.year - record_map_year_windows[dataset] - 2)}-01-01"
+                        if dataset in record_map_year_windows
+                        and record_map_year_windows[dataset] > 0
+                        else None
+                    ),
                 )
                 if str(row.get("symbol", "")) not in excluded
             ),

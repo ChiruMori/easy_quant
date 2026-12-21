@@ -188,6 +188,38 @@ def extract_factor_dependencies(source_code: str) -> set[str]:
     return datasets
 
 
+def extract_record_map_year_windows(source_code: str) -> dict[str, int]:
+    """Return literal record_map annual-report bounds declared by strategies."""
+    windows: dict[str, int] = {}
+    for node in ast.walk(ast.parse(source_code)):
+        if (
+            not isinstance(node, ast.Call)
+            or not isinstance(node.func, ast.Attribute)
+            or node.func.attr != "record_map"
+            or not node.args
+            or not isinstance(node.args[0], ast.Constant)
+            or not isinstance(node.args[0].value, str)
+        ):
+            continue
+        years = next(
+            (
+                keyword.value.value
+                for keyword in node.keywords
+                if keyword.arg == "annual_years"
+                and isinstance(keyword.value, ast.Constant)
+                and type(keyword.value.value) is int
+            ),
+            None,
+        )
+        if years is None:
+            continue
+        if not 1 <= years <= 20:
+            raise ValidationError("record_map annual_years 必须在 1 至 20 之间")
+        dataset = node.args[0].value
+        windows[dataset] = max(windows.get(dataset, 0), years)
+    return windows
+
+
 class PythonStrategyValidator:
     def validate(self, source_code: str) -> None:
         try:

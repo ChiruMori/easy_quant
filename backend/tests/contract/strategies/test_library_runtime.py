@@ -160,6 +160,34 @@ def test_record_map_returns_only_host_supplied_decision_time_rows():
     assert context.record_map("financial-indicators") == {"000001": [row]}
 
 
+def test_record_map_applies_a_bounded_annual_report_window():
+    records = [
+        {
+            "symbol": "000001",
+            "report_period": f"{year}-12-31",
+            "available_at": "2026-09-21T08:30:00+00:00",
+        }
+        for year in range(2018, 2027)
+    ]
+    context = RuntimeContext(
+        {
+            "trading_day": "2026-09-21",
+            "records": {"financial-indicators": {"000001": records}},
+        }
+    )
+
+    filtered = context.record_map("financial-indicators", annual_years=3)["000001"]
+
+    assert [row["report_period"] for row in filtered] == [
+        "2021-12-31",
+        "2022-12-31",
+        "2023-12-31",
+        "2024-12-31",
+        "2025-12-31",
+        "2026-12-31",
+    ]
+
+
 def test_live_subprocess_quotes_only_requested_symbols_and_caches(fixed_now):
     source = """def on_market(c,p):
     print(c.quotes(['000001', '600001']))
