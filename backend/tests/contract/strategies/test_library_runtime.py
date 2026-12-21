@@ -153,6 +153,13 @@ def test_universe_uses_decision_time_status_snapshot_without_per_symbol_library_
     assert context.universe() == ["000002"]
 
 
+def test_record_map_returns_only_host_supplied_decision_time_rows():
+    row = {"symbol": "000001", "available_at": "2026-09-21T08:30:00+00:00"}
+    context = RuntimeContext({"records": {"financial-indicators": {"000001": [row]}}})
+
+    assert context.record_map("financial-indicators") == {"000001": [row]}
+
+
 def test_live_subprocess_quotes_only_requested_symbols_and_caches(fixed_now):
     source = """def on_market(c,p):
     print(c.quotes(['000001', '600001']))

@@ -155,6 +155,13 @@ def extract_factor_dependencies(source_code: str) -> set[str]:
             if isinstance(dataset_node, ast.Constant) and isinstance(dataset_node.value, str):
                 datasets.add(dataset_node.value)
         if (
+            node.func.attr == "record_map"
+            and node.args
+            and isinstance(node.args[0], ast.Constant)
+            and isinstance(node.args[0].value, str)
+        ):
+            datasets.add(node.args[0].value)
+        if (
             node.func.attr not in {"factor", "library"}
             or not node.args
             or not isinstance(node.args[0], ast.Constant)

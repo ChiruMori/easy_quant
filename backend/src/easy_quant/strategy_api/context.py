@@ -275,6 +275,10 @@ class RuntimeContext:
     def library(self, key: str, **parameters: object) -> Any:
         return LIBRARY_REGISTRY.call(key, self._factor_context, parameters)
 
+    def record_map(self, dataset: str) -> Mapping[str, list[dict[str, object]]]:
+        """Read the host-filtered PIT dataset snapshot grouped by symbol."""
+        return self.data.get("records", {}).get(dataset, {})
+
     def factor(self, key: str, **parameters: object) -> Any:
         data = self.data
         # Mock 仅在显式快测模式补技术因子的窗口，绝不补造财务指标。
