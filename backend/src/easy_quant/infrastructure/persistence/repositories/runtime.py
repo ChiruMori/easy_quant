@@ -1500,9 +1500,25 @@ class SqlAlchemyMarketDataStore:
                 unrestricted = set(datasets) - set(record_kinds_by_dataset)
                 if unrestricted:
                     kind_filters.append(JsonMarketRecordModel.dataset_key.in_(unrestricted))
-                statement = statement.where(or_(*kind_filters))
+                # 旧压缩行的 record_kind 位于压缩载荷中，MariaDB JSON_EXTRACT
+                # 无法看到它。先取回这类行，再解压后执行同一白名单过滤。
+                legacy_compressed = [
+                    (JsonMarketRecordModel.dataset_key == dataset)
+                    & func.json_contains_path(
+                        JsonMarketRecordModel.payload_json, "one", "$._compressed_v1"
+                    )
+                    & func.json_extract(JsonMarketRecordModel.payload_json, "$.record_kind").is_(
+                        None
+                    )
+                    for dataset in record_kinds_by_dataset
+                    if dataset in datasets
+                ]
+                statement = statement.where(or_(*kind_filters, *legacy_compressed))
             for dataset, payload in self.session.execute(statement):
-                result[str(dataset)].append(decode_record(payload))
+                decoded = decode_record(payload)
+                allowed_kinds = (record_kinds_by_dataset or {}).get(str(dataset))
+                if allowed_kinds is None or decoded.get("record_kind") in allowed_kinds:
+                    result[str(dataset)].append(decoded)
         return result
 
     def record_series(self, dataset: str, symbol: str, as_of: datetime):

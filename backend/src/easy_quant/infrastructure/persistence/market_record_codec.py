@@ -4,7 +4,15 @@ import base64
 import json
 import zlib
 
-METADATA = ("source", "report_period", "statement_scope", "category", "item_name", "record_date")
+METADATA = (
+    "source",
+    "report_period",
+    "statement_scope",
+    "category",
+    "item_name",
+    "record_date",
+    "record_kind",
+)
 
 
 def encode_record(row: dict) -> str:

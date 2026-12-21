@@ -1,4 +1,7 @@
+import base64
 import importlib.util
+import json
+import zlib
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -8,6 +11,7 @@ from sqlalchemy import Text
 from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import Session
 
+from easy_quant.infrastructure.persistence.market_record_codec import encode_record
 from easy_quant.infrastructure.persistence.models.market_data_records import JsonMarketRecordModel
 from easy_quant.infrastructure.persistence.repositories.runtime import SqlAlchemyMarketDataStore
 
@@ -34,6 +38,75 @@ def test_financial_pages_use_symbol_dataset_cutoff_and_database_limit():
     assert "symbol = '000001'" in sql and "dataset_key = 'balance-sheets'" in sql
     assert "available_at <=" in sql and "LIMIT 10, 10" in sql
     assert isinstance(JsonMarketRecordModel.__table__.c.payload_json.type, Text)
+
+
+def test_bulk_record_kind_filter_keeps_legacy_compressed_events_and_drops_candidates():
+    event = {
+        "record_key": "event-key",
+        "symbol": "002818",
+        "record_kind": "event",
+        "source": "cninfo-public-supplement",
+        "evidence": "public-notice",
+        "tdx_price_key": "price-key",
+    }
+    candidate = {**event, "record_key": "candidate-key", "record_kind": "candidate"}
+    legacy_event_payload = json.dumps(
+        {
+            "source": event["source"],
+            "_compressed_v1": base64.b64encode(
+                zlib.compress(
+                    json.dumps(
+                        {key: value for key, value in event.items() if key != "source"}
+                    ).encode()
+                )
+            ).decode(),
+        }
+    )
+    legacy_candidate_payload = json.dumps(
+        {
+            "source": candidate["source"],
+            "_compressed_v1": base64.b64encode(
+                zlib.compress(
+                    json.dumps(
+                        {key: value for key, value in candidate.items() if key != "source"}
+                    ).encode()
+                )
+            ).decode(),
+        }
+    )
+
+    class FakeSession:
+        statement = None
+
+        def execute(self, statement):
+            self.statement = statement
+            return [
+                ("corporate-actions", legacy_event_payload),
+                ("corporate-actions", legacy_candidate_payload),
+            ]
+
+    session = FakeSession()
+    result = SqlAlchemyMarketDataStore(cast(Session, session)).list_records_for_symbols(
+        ("corporate-actions", "tdx-price-adjustments"),
+        ("002818",),
+        record_kinds_by_dataset={"corporate-actions": {"event", "coverage"}},
+    )
+    assert [row["record_key"] for row in result["corporate-actions"]] == ["event-key"]
+    assert session.statement is not None
+    sql = str(session.statement.compile(dialect=mysql.dialect()))
+    assert "json_contains_path" in sql
+
+
+def test_new_compressed_records_keep_record_kind_visible_to_database_filters():
+    row = {
+        "record_kind": "event",
+        "source": "cninfo-public-supplement",
+        "record_key": "event-key",
+        "evidence": "x" * 2000,
+    }
+    payload = json.loads(encode_record(row))
+    assert payload["record_kind"] == "event"
+    assert "_compressed_v1" in payload
 
 
 def test_financial_migration_only_expands_existing_record_table(monkeypatch):
