@@ -137,6 +137,9 @@ def extract_factor_dependencies(source_code: str) -> set[str]:
         if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
             continue
         helpers = {
+            # universe() includes PIT security-status rows for new listings and
+            # excludes inactive securities, so backtests must snapshot this dataset.
+            "universe": {"security-status"},
             "security_info": {"security-status", "sw-industry-memberships"},
             "securities": {"sw-industry-memberships", "security-status"},
             "financials": {"financial-indicators"},

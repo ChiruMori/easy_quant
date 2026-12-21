@@ -167,8 +167,9 @@ class RuntimeContext:
     def universe(self) -> list[str]:
         symbols = set(self.data.get("universe", []))
         # 证券快照补入尚无日线的新上市标的；只采用决策时点已知的状态。
-        for symbol in self.data.get("records", {}).get("security-status", {}):
-            status = self.library("fundamental.latest", symbol=symbol, dataset="security-status")
+        status_records = self.data.get("records", {}).get("security-status", {})
+        for symbol, rows in status_records.items():
+            status = rows[-1] if rows else None
             if not status or status.get("status") in {"delisted", "suspended"}:
                 continue
             listed_on = status.get("listed_on")

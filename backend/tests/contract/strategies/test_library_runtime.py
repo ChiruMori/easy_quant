@@ -107,6 +107,52 @@ def test_industry_universe_includes_known_new_listing_without_price_history():
     assert RuntimeContext(data).securities("801010") == ["new"]
 
 
+def test_universe_uses_decision_time_status_snapshot_without_per_symbol_library_calls():
+    data = {
+        "universe": [],
+        "trading_day": "2026-09-29",
+        "decision_at": "2026-09-29T01:00:00+00:00",
+        "records": {
+            "security-status": {
+                "000001": [
+                    {
+                        "symbol": "000001",
+                        "status": "active",
+                        "available_at": "2026-09-28T14:00:00+00:00",
+                    },
+                    {
+                        "symbol": "000001",
+                        "status": "delisted",
+                        "available_at": "2026-09-29T00:00:00+00:00",
+                    },
+                ],
+                "000002": [
+                    {
+                        "symbol": "000002",
+                        "status": "active",
+                        "available_at": "2026-09-28T14:00:00+00:00",
+                    }
+                ],
+                "000003": [
+                    {
+                        "symbol": "000003",
+                        "status": "suspended",
+                        "available_at": "2026-09-28T14:00:00+00:00",
+                    }
+                ],
+            }
+        },
+    }
+    context = RuntimeContext(data)
+
+    def unexpected_library_call(*_args, **_kwargs):
+        raise AssertionError("universe must use its decision-time status snapshot")
+
+    context.library = unexpected_library_call
+
+    assert context.universe() == ["000002"]
+
+
 def test_live_subprocess_quotes_only_requested_symbols_and_caches(fixed_now):
     source = """def on_market(c,p):
     print(c.quotes(['000001', '600001']))

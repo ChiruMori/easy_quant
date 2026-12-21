@@ -76,6 +76,9 @@ def test_library_runtime_rejects_old_factor_data_route():
     assert extract_factor_dependencies(
         "context.library('fundamental.history', symbol='a', dataset='financial-indicators')"
     ) == {"financial-indicators"}
+    assert extract_factor_dependencies("for symbol in context.universe(): pass") == {
+        "security-status"
+    }
     assert extract_factor_dependencies("context.corporate_actions('a')") == {
         "corporate-actions",
         "tdx-price-adjustments",
