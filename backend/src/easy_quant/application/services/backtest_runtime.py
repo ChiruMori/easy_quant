@@ -255,28 +255,37 @@ def _execute_backtest(
         int(payload.get("random_seed", 0)),
     )
     generic_records = {
-        dataset: [
-            row
-            for row in container.market_data.list_records(
-                dataset, as_of=datetime.combine(end_day, time.max, tzinfo=UTC)
-            )
-            if str(row.get("symbol", "")) not in excluded
-        ]
+        dataset: sorted(
+            (
+                row
+                for row in container.market_data.list_records(
+                    dataset, as_of=datetime.combine(end_day, time.max, tzinfo=UTC)
+                )
+                if str(row.get("symbol", "")) not in excluded
+            ),
+            key=lambda row: datetime.fromisoformat(str(row["available_at"])).astimezone(UTC),
+        )
         for dataset in dependencies - PIT_COVERAGE_DATASETS
     }
+    record_positions = {dataset: 0 for dataset in generic_records}
 
-    def visible_records(cutoff: datetime) -> dict[str, dict[str, list[dict[str, object]]]]:
+    def newly_visible_records(cutoff: datetime) -> dict[str, dict[str, list[dict[str, object]]]]:
         records: dict[str, dict[str, list[dict[str, object]]]] = {}
         for dataset, rows in generic_records.items():
-            for row in rows:
+            index = record_positions[dataset]
+            while index < len(rows):
+                row = rows[index]
                 raw_available_at = row.get("available_at")
                 if not raw_available_at:
+                    index += 1
                     continue
                 if datetime.fromisoformat(str(raw_available_at)).astimezone(UTC) > cutoff:
-                    continue
+                    break
                 records.setdefault(dataset, {}).setdefault(str(row.get("symbol", "")), []).append(
                     row
                 )
+                index += 1
+            record_positions[dataset] = index
         return records
 
     def read_inputs(start, end):
@@ -408,7 +417,7 @@ def _execute_backtest(
                 else:
                     heapq.heappush(pending, (available_at, sequence, row))
                     sequence += 1
-            records_before = visible_records(before_cutoff)
+            records_before = newly_visible_records(before_cutoff)
             day_bars = [
                 MarketBar(
                     trading_day,
@@ -439,9 +448,9 @@ def _execute_backtest(
                     "today_symbols": today_symbols,
                     "current_prices": current_prices if phase == "on_market" else {},
                     "records": {
-                        phase: visible_records(after_cutoff)
+                        phase: newly_visible_records(after_cutoff)
                         if phase == "after_market"
-                        else visible_records(intraday_cutoff)
+                        else newly_visible_records(intraday_cutoff)
                         if phase == "on_market"
                         else records_before
                     },
@@ -499,6 +508,7 @@ def _execute_backtest(
                     costs={symbol: str(value) for symbol, value in portfolio.costs.items()},
                     fee_rate=str(config.fee_rate),
                     slippage_rate=str(config.slippage_rate),
+                    records_delta=True,
                     **inputs[phase],
                 )
                 container.factor_statistics.record(result.factor_event_id, result.factor_metrics)
