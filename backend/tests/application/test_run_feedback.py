@@ -66,6 +66,19 @@ def setup_run(fixed_now, days):
             for day in days
         ]
     )
+    container.market_data.upsert_records(
+        "security-status",
+        [
+            {
+                "record_key": "security-status-000001",
+                "symbol": "000001",
+                "status": "active",
+                "is_st": False,
+                "listed_on": "2010-01-01",
+                "available_at": f"{days[0] - timedelta(days=1)}T15:00:00+08:00",
+            }
+        ],
+    )
     container.state.backtests["b"] = {
         "id": "b",
         "owner_id": "u",
@@ -154,6 +167,11 @@ def test_point_in_time_dependency_missing_at_start_fails_before_history_read(
     container.state.strategies.version_items["s"][0] = replace(
         container.state.strategies.version_items["s"][0], source_code=source
     )
+    container.market_data.market_records = {
+        key: row
+        for key, row in container.market_data.market_records.items()
+        if key[0] != "security-status"
+    }
     container.market_data.upsert_records(
         "security-status",
         [
@@ -195,6 +213,19 @@ def test_new_listing_does_not_require_prices_before_listing(fixed_now, inside_in
     if inside_interval:
         container.market_data.upsert_instruments(
             [{"symbol": "000002", "listed_on": listing_days[0].isoformat()}]
+        )
+        container.market_data.upsert_records(
+            "security-status",
+            [
+                {
+                    "record_key": "security-status-000002",
+                    "symbol": "000002",
+                    "status": "active",
+                    "is_st": False,
+                    "listed_on": listing_days[0].isoformat(),
+                    "available_at": f"{listing_days[0]}T08:55:00+08:00",
+                }
+            ],
         )
     container.market_data.upsert_bars(
         [

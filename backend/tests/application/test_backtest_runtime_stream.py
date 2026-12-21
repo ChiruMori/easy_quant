@@ -192,6 +192,19 @@ def test_streamed_backtest_runs_moving_average_template(fixed_now) -> None:
             for index, day in enumerate(days)
         ]
     )
+    container.market_data.upsert_records(
+        "security-status",
+        [
+            {
+                "record_key": "security-status-000001",
+                "symbol": "000001",
+                "status": "active",
+                "is_st": False,
+                "listed_on": "2010-01-01",
+                "available_at": "2025-12-19T15:00:00+08:00",
+            }
+        ],
+    )
     container.state.strategies.add_definition(StrategyDefinition("s", "u", "demo"))
     container.state.strategies.add_version(
         StrategyVersion("v", "s", 1, MOVING_AVERAGE_TEMPLATE, "hash", fixed_now)

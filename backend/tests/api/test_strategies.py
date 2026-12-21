@@ -119,6 +119,20 @@ def test_sample_moving_average_bounds_signals_by_expected_holdings_through_worke
             for index in range(3000)
         ]
     )
+    container.market_data.upsert_records(
+        "security-status",
+        [
+            {
+                "record_key": f"security-status-{index:06d}",
+                "symbol": f"{index:06d}",
+                "status": "active",
+                "is_st": False,
+                "listed_on": "2010-01-01",
+                "available_at": "2026-09-20T15:00:00+08:00",
+            }
+            for index in range(3000)
+        ],
+    )
     template = client.get("/api/v1/strategies/templates").get_json()["data"][0]
     strategy = _create_strategy(client, headers, template["source_code"])
     queued = client.post(
@@ -143,6 +157,19 @@ def test_sample_moving_average_bounds_signals_by_expected_holdings_through_worke
 
 def test_built_in_template_failure_is_recorded_on_job() -> None:
     client, container, headers = _client_and_container()
+    container.market_data.upsert_records(
+        "security-status",
+        [
+            {
+                "record_key": "security-status-000001",
+                "symbol": "000001",
+                "status": "active",
+                "is_st": False,
+                "listed_on": "2010-01-01",
+                "available_at": "2026-09-28T15:00:00+08:00",
+            }
+        ],
+    )
     template = client.get("/api/v1/strategies/templates").get_json()["data"][0]
     strategy = _create_strategy(client, headers, template["source_code"])
     response = client.post(

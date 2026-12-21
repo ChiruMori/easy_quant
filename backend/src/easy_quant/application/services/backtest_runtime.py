@@ -31,6 +31,7 @@ from easy_quant.domain.backtesting.entities import BacktestConfig
 from easy_quant.domain.backtesting.execution import MarketBar
 from easy_quant.domain.market_data.calendar import TradingCalendar
 from easy_quant.domain.market_data.corporate_actions import CorporateActionBook
+from easy_quant.domain.market_data.fundamentals import FINANCIAL_DATASETS
 from easy_quant.domain.market_data.indices import INDEX_CATALOG, benchmark_symbol, is_index
 from easy_quant.domain.shared.errors import StateConflictError
 from easy_quant.domain.strategies.entities import Signal
@@ -273,6 +274,7 @@ def _execute_backtest(
         records: dict[str, dict[str, list[dict[str, object]]]] = {}
         for dataset, rows in generic_records.items():
             index = record_positions[dataset]
+            latest_financial_rows: dict[tuple[str, str, str, str, str, str], dict[str, object]] = {}
             while index < len(rows):
                 row = rows[index]
                 raw_available_at = row.get("available_at")
@@ -281,11 +283,24 @@ def _execute_backtest(
                     continue
                 if datetime.fromisoformat(str(raw_available_at)).astimezone(UTC) > cutoff:
                     break
-                records.setdefault(dataset, {}).setdefault(str(row.get("symbol", "")), []).append(
-                    row
-                )
+                if dataset in FINANCIAL_DATASETS:
+                    identity = (
+                        str(row.get("symbol", "")),
+                        str(row.get("report_period", "")),
+                        str(row.get("statement_scope", "")),
+                        str(row.get("category", "")),
+                        str(row.get("item_name", "")),
+                        str(row.get("record_date", "")),
+                    )
+                    latest_financial_rows[identity] = row
+                else:
+                    records.setdefault(dataset, {}).setdefault(
+                        str(row.get("symbol", "")), []
+                    ).append(row)
                 index += 1
             record_positions[dataset] = index
+            for identity, row in latest_financial_rows.items():
+                records.setdefault(dataset, {}).setdefault(identity[0], []).append(row)
         return records
 
     def read_inputs(start, end):
