@@ -608,6 +608,91 @@ def test_full_history_skips_recent_complete_security_status_checkpoint():
     assert state["unit"] == index + 1
 
 
+def status_job():
+    container, _, registry, job = setup_collection()
+    registry.get(job.job_type)(job)
+    work = units(date(2026, 9, 28), incremental=True)
+    index = work.index({"dataset": "security-status-history", "period": ""})
+    job.payload["collection"].update(unit=index, page=1, last_symbol="")
+    return container, registry, job
+
+
+@pytest.mark.parametrize(
+    ("coverage", "start_day"),
+    [({"completed_through": "2026-09-27"}, "2026-09-20"), ({}, "2025-01-01")],
+)
+def test_resumed_yesterday_status_does_not_hide_today_behind_ttl(coverage, start_day):
+    container, registry, job = status_job()
+    container.collection_checkpoints["security-status-history:v2"] = {
+        "completed_at": container.authentication.clock.now().isoformat(),
+        **coverage,
+    }
+    registry.get(job.job_type)(job)
+    state = job.payload["collection"]
+    assert state["security_status_start_day"] == start_day
+    assert state["page"] == 2
+
+
+def test_status_disconnect_yields_worker_and_resumes_same_page(caplog):
+    container, registry, job = status_job()
+    job.payload["collection"].update(
+        page=3, last_symbol="000019", security_status_start_day="2026-09-20"
+    )
+    calls = []
+
+    class History:
+        def page(self, symbols, *_):
+            calls.append(list(symbols))
+            if len(calls) == 1:
+                raise ConnectionError("private diagnostic")
+            return [], []
+
+    container.security_status_source = History()
+    clock = cast(FixedClock, container.authentication.clock)
+    worker = Worker("w", container.jobs, registry, clock, VirtualSleeper())
+    container.jobs.enqueue(job)
+    assert worker.run_once()
+    waiting = container.jobs.get(job.id)
+    assert waiting.status == JobStatus.QUEUED
+    assert waiting.available_at == clock.now() + timedelta(seconds=15)
+    assert waiting.result_summary["page"] == 3
+    assert waiting.result_summary["last_symbol"] == "000019"
+    assert "security-status-history:v2" not in container.collection_checkpoints
+    assert "page=3 attempt=1/5" in caplog.text and "private diagnostic" not in caplog.text
+
+    registry.register("test-sync", lambda job: {"count": 1})
+    worker.poll_hook = lambda: container.jobs.enqueue(
+        Job("next", "test-sync", "next", {}, clock.now())
+    )
+    assert worker.run_once()
+    assert container.jobs.get("next").status == JobStatus.SUCCEEDED
+    clock.advance(timedelta(seconds=15))
+    assert worker.run_once()
+    assert calls == [[f"{i:06d}" for i in range(20, 30)]] * 2
+    assert container.jobs.get(job.id).result_summary["page"] == 4
+
+
+def test_status_transport_retry_exhaustion_never_checkpoints_incomplete_history():
+    container, registry, job = status_job()
+
+    class History:
+        def page(self, *_):
+            raise TimeoutError("BaoStock 请求超时")
+
+    container.security_status_source = History()
+    handler = registry.get(job.job_type)
+    for delay in [15, 30, 300, 600]:
+        result = handler(job)
+        assert isinstance(result, JobContinuation)
+        assert result.summary["retry_after_seconds"] == delay
+        assert result.summary["page"] == 1
+    handler(job)
+    with pytest.raises(AcquisitionFailed) as error:
+        handler(job)
+    assert error.value.details["failed_count"] == 1
+    assert "security-status-history:v2" not in container.collection_checkpoints
+
+
 def test_failed_business_page_does_not_checkpoint_and_continues_other_report_periods():
     container, _, registry, job = setup_collection()
     handler = registry.get(job.job_type)

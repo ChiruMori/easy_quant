@@ -255,7 +255,7 @@ def collect(container, job, enabled_sources):
         )
         if requested_start:
             status_start = date.fromisoformat(str(requested_start))
-        elif previous_status_checkpoint:
+        elif previous_status_checkpoint and previous_status_checkpoint.get("completed_through"):
             status_start = max(
                 date(1990, 1, 1),
                 date.fromisoformat(previous_status_checkpoint["completed_through"])
@@ -306,7 +306,8 @@ def collect(container, job, enabled_sources):
     )
     if dataset == "security-status-history" and job.payload.get("security_status_start_day"):
         fresh = False
-    if dataset == "security-status-history" and full_history and previous:
+    if dataset == "security-status-history" and previous:
+        # 跨日续跑刚完成的旧任务仍只覆盖原截止日，不能按完成时间跳过新日期。
         completed_through = previous.get("completed_through")
         if not completed_through or date.fromisoformat(completed_through) < day:
             fresh = False
@@ -497,6 +498,15 @@ def collect(container, job, enabled_sources):
             )
         )
         maximum = 5 if transient else 3
+        if dataset == "security-status-history" and isinstance(error, OSError):
+            logger.warning(
+                "证券状态采集连接失败 job_id=%s page=%s attempt=%s/%s error=%s",
+                job.id,
+                state["page"],
+                attempt,
+                maximum,
+                type(error).__name__,
+            )
         if attempt < maximum:
             if attempt >= 3:
                 wait = max(wait, 300 * (attempt - 2))

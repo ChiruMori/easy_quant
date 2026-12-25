@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-import contextlib
-import importlib
-import io
 from collections.abc import Iterable
 from datetime import date, datetime, time
 from hashlib import sha256
 from typing import Any
 from zoneinfo import ZoneInfo
+
+from easy_quant.infrastructure.data_sources.baostock_transport import BaoStockTransport
+from easy_quant.infrastructure.data_sources.request_budget import before_data_request
 
 ZONE = ZoneInfo("Asia/Shanghai")
 HISTORY_PAGE_SIZE = 10000
@@ -20,6 +20,7 @@ class BaoStockSecurityStatusSource:
         self.api = api
         self.sleeper = sleeper
         self.logged_in = False
+        self.transport = BaoStockTransport()
         query = getattr(api, "query_history_k_data_plus", None)
         source_globals = getattr(query, "__globals__", {})
         constants = source_globals.get("cons") if isinstance(source_globals, dict) else None
@@ -38,7 +39,7 @@ class BaoStockSecurityStatusSource:
         start_day: date,
         end_day: date,
     ) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
-        self._ensure_login()
+        before_data_request()
         records = []
         failures = []
         for symbol in symbols:
@@ -54,69 +55,65 @@ class BaoStockSecurityStatusSource:
                 self.sleeper(0.25)
             try:
                 self._ensure_login()
-                result = self.api.query_history_k_data_plus(
-                    code,
-                    "date,code,tradestatus,isST",
-                    start_date=query_start.isoformat(),
-                    end_date=end_day.isoformat(),
-                    frequency="d",
-                    adjustflag="3",
+                rows = self.transport.request(
+                    self._query, symbol, code, instrument, query_start, end_day
                 )
-                if result.error_code != "0":
-                    raise ValueError("BaoStock 历史状态查询失败")
-                states = []
-                previous = None
-                while result.next():
-                    day_text, returned_code, trade_status, is_st = result.get_row_data()
-                    effective_day = date.fromisoformat(day_text)
-                    if (
-                        returned_code != code
-                        or not query_start <= effective_day <= end_day
-                        or trade_status not in {"0", "1"}
-                        or is_st not in {"0", "1"}
-                    ):
-                        raise ValueError("BaoStock 历史状态记录无效")
-                    state = (trade_status, is_st)
-                    if state == previous:
-                        continue
-                    previous = state
-                    records.append(
-                        self._record(symbol, instrument, effective_day, trade_status, is_st)
-                    )
-                    states.append(effective_day)
-                if result.error_code != "0":
-                    raise ValueError("BaoStock 历史状态分页失败")
-                if (
-                    not states
-                    and instrument.get("status") != "delisted"
-                    and (listed_on is None or listed_on <= end_day)
-                ):
+                if not rows and instrument.get("status") != "delisted":
                     raise ValueError("BaoStock 未返回该证券区间状态")
-            except (OSError, ValueError, AttributeError) as error:
+                records.extend(rows)
+            except (ValueError, AttributeError) as error:
                 failures.append({"symbol": symbol, "message": str(error)})
                 self._reset_login()
+            except Exception:
+                # 连接故障交给聚合任务整页退避，让出 worker，不能逐股连续耗尽超时。
+                self._reset_login()
+                raise
         return records, failures
+
+    def _query(self, symbol, code, instrument, query_start, end_day):
+        result = self.api.query_history_k_data_plus(
+            code,
+            "date,code,tradestatus,isST",
+            start_date=query_start.isoformat(),
+            end_date=end_day.isoformat(),
+            frequency="d",
+            adjustflag="3",
+        )
+        if result.error_code != "0":
+            raise ValueError("BaoStock 历史状态查询失败")
+        records = []
+        previous = None
+        previous_day = None
+        while result.next():
+            day_text, returned_code, trade_status, is_st = result.get_row_data()
+            effective_day = date.fromisoformat(day_text)
+            if (
+                returned_code != code
+                or not query_start <= effective_day <= end_day
+                or (previous_day is not None and effective_day <= previous_day)
+                or trade_status not in {"0", "1"}
+                or is_st not in {"0", "1"}
+            ):
+                raise ValueError("BaoStock 历史状态记录无效")
+            previous_day = effective_day
+            state = (trade_status, is_st)
+            if state != previous:
+                records.append(self._record(symbol, instrument, effective_day, trade_status, is_st))
+                previous = state
+        if result.error_code != "0":
+            raise ValueError("BaoStock 历史状态分页失败")
+        return records
 
     def _ensure_login(self) -> None:
         if self.logged_in:
             return
-        with contextlib.redirect_stdout(io.StringIO()):
-            result = self.api.login()
+        result = self.transport.login(self.api)
         if result.error_code != "0":
             raise ConnectionError("BaoStock 登录失败")
-        try:
-            context = importlib.import_module("baostock.common.context")
-            connection = getattr(context, "default_socket", None)
-            if connection is not None:
-                connection.settimeout(30)
-        except (ImportError, AttributeError, OSError):
-            pass
         self.logged_in = True
 
     def _reset_login(self) -> None:
-        if self.logged_in:
-            with contextlib.redirect_stdout(io.StringIO()):
-                self.api.logout()
+        self.transport.close()
         self.logged_in = False
 
     @staticmethod
