@@ -1,5 +1,5 @@
 import type { EChartsOption } from "echarts"
-import { CandlestickChart as EChartsCandlestickChart, LineChart } from "echarts/charts"
+import { BarChart, CandlestickChart as EChartsCandlestickChart, LineChart } from "echarts/charts"
 import {
   DataZoomComponent,
   GridComponent,
@@ -10,11 +10,12 @@ import { init, use as registerModules } from "echarts/core"
 import { CanvasRenderer } from "echarts/renderers"
 import { useEffect, useRef } from "react"
 
-import { type CandleBar, type CandlePeriod, movingAverage } from "../candles"
+import { type CandleBar, type CandlePeriod, indicators, movingAverage } from "../candles"
 
 registerModules([
   EChartsCandlestickChart,
   LineChart,
+  BarChart,
   LegendComponent,
   DataZoomComponent,
   GridComponent,
@@ -44,12 +45,21 @@ export function candlestickOption(
   downColor: string,
   period: CandlePeriod = "day",
 ): EChartsOption {
+  const { expma, sar } = indicators(bars)
   const average = movingAverage(bars)
   const label = `MA5（5${period === "day" ? "日" : period === "week" ? "周" : "月"}）`
   return {
     animation: false,
-    grid: { left: 68, right: 24, top: 40, bottom: 84 },
-    legend: { data: ["K 线", label], top: 0 },
+    grid: [
+      { left: 58, right: 16, top: 65, height: "49%" },
+      { left: 58, right: 16, top: "68%", height: "15%" },
+    ],
+    axisPointer: { link: [{ xAxisIndex: "all" }] },
+    legend: {
+      data: ["K 线", label, "EXPMA12", "SAR", "成交量"],
+      selected: { EXPMA12: false, SAR: false },
+      top: 0,
+    },
     tooltip: {
       trigger: "axis",
       axisPointer: { type: "cross" },
@@ -58,14 +68,34 @@ export function candlestickOption(
         const index =
           item && typeof item === "object" && "dataIndex" in item ? Number(item.dataIndex) : -1
         const bar = bars[index]
-        return bar ? formatCandleTooltip(bar, average[index], label) : ""
+        return bar
+          ? formatCandleTooltip(bar, average[index], label) +
+              "<br/>成交量：" +
+              Number(bar.volume ?? 0)
+          : ""
       },
     },
-    xAxis: { type: "category", data: bars.map((bar) => bar.trading_day), boundaryGap: true },
-    yAxis: { type: "value", scale: true },
+    xAxis: [0, 1].map((gridIndex) => ({
+      type: "category" as const,
+      gridIndex,
+      data: bars.map((bar) => bar.trading_day),
+      axisLabel: { show: gridIndex === 1 },
+    })),
+    yAxis: [
+      { type: "value", scale: true },
+      {
+        type: "value",
+        gridIndex: 1,
+        splitNumber: 2,
+        axisLabel: {
+          formatter: (n: number) => Intl.NumberFormat("zh-CN", { notation: "compact" }).format(n),
+        },
+      },
+    ],
     dataZoom: [
       {
         type: "inside",
+        xAxisIndex: [0, 1],
         start: Math.max(0, (1 - 80 / bars.length) * 100),
         end: 100,
         zoomOnMouseWheel: true,
@@ -73,6 +103,7 @@ export function candlestickOption(
       },
       {
         type: "slider",
+        xAxisIndex: [0, 1],
         start: Math.max(0, (1 - 80 / bars.length) * 100),
         end: 100,
         bottom: 24,
@@ -98,6 +129,18 @@ export function candlestickOption(
         connectNulls: false,
         lineStyle: { width: 1.5 },
         itemStyle: { color: "#f59e0b" },
+      },
+      { type: "line", name: "EXPMA12", showSymbol: false, data: expma },
+      { type: "line", name: "SAR", symbolSize: 4, lineStyle: { opacity: 0 }, data: sar },
+      {
+        type: "bar",
+        name: "成交量",
+        xAxisIndex: 1,
+        yAxisIndex: 1,
+        data: bars.map((b) => ({
+          value: Number(b.volume ?? 0),
+          itemStyle: { color: Number(b.close) >= Number(b.open) ? upColor : downColor },
+        })),
       },
     ],
   }
@@ -128,6 +171,6 @@ export function CandlestickChart({
   }, [bars, period])
 
   return (
-    <div ref={element} role="img" aria-label="可缩放和拖动的 K 线图" className="h-[420px] w-full" />
+    <div ref={element} role="img" aria-label="可缩放和拖动的 K 线图" className="h-[520px] w-full" />
   )
 }

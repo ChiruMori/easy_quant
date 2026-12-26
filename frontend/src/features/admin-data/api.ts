@@ -93,6 +93,7 @@ export const getInstrumentDailyBars = (
   adjustment: "raw" | "qfq" | "hfq" = "raw",
 ) => {
   const query = new URLSearchParams()
+  query.set("history", "all")
   query.set("adjustment", adjustment)
   if (startDay) query.set("start_day", startDay)
   if (endDay) query.set("end_day", endDay)
@@ -155,8 +156,14 @@ export const listIndices = () =>
   apiRequest<{ items: IndexCoverage[]; recommended_end_day: string; calendar_estimated: boolean }>(
     "/admin/market-data/indices",
   )
-export const syncIndices = (payload: { symbols: string[]; start_day: string; end_day: string }) =>
-  apiRequest<Acquisition>("/admin/market-data/indices/acquisitions", {
-    method: "POST",
-    body: JSON.stringify(payload),
+export function useIndustries(enabled = true) {
+  return useQuery({
+    queryKey: ["market-industries"],
+    queryFn: () =>
+      apiRequest<Record<string, { name: string; code: string; security: string }>>(
+        "/market-data/industries",
+      ),
+    staleTime: 300000,
+    enabled,
   })
+}

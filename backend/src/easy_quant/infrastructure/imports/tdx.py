@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 import httpx
 
 from easy_quant.domain.market_data.history import HistoryBar
+from easy_quant.domain.market_data.indices import ETF_CATALOG
 
 ARCHIVE_URL = "https://data.tdx.com.cn/vipdoc/hsjday.zip"
 FORMAT_VERSION = "tdx-day-v1"
@@ -31,6 +32,21 @@ def stock_symbol(member: str) -> str | None:
         return None
     market, symbol = match.groups()
     return symbol if symbol.startswith(PREFIXES[market]) else None
+
+
+def daily_symbol(member: str) -> str | None:
+    name = member.replace(chr(92), "/").split("/")[-1].lower()
+    symbol = name[2:8]
+    if (
+        symbol in ETF_CATALOG
+        and name == ("sh" if symbol.startswith("5") else "sz") + symbol + ".day"
+    ):
+        return symbol
+    return stock_symbol(member)
+
+
+def price_scale(symbol: str) -> int:
+    return 1000 if symbol in ETF_CATALOG else 100
 
 
 def parse_day(data: bytes, symbol: str) -> list[HistoryBar]:
@@ -53,10 +69,10 @@ def parse_day(data: bytes, symbol: str) -> list[HistoryBar]:
         bar = HistoryBar(
             symbol,
             day,
-            Decimal(opening) / 100,
-            Decimal(high) / 100,
-            Decimal(low) / 100,
-            Decimal(close) / 100,
+            Decimal(opening) / price_scale(symbol),
+            Decimal(high) / price_scale(symbol),
+            Decimal(low) / price_scale(symbol),
+            Decimal(close) / price_scale(symbol),
             Decimal(volume),
             normalized_amount,
             datetime.combine(day, time(15), ZoneInfo("Asia/Shanghai")),
@@ -74,7 +90,7 @@ class TdxArchive:
         members = []
         seen: set[str] = set()
         for entry in self.archive.infolist():
-            symbol = stock_symbol(entry.filename)
+            symbol = daily_symbol(entry.filename)
             if symbol is None or entry.is_dir():
                 continue
             if symbol in seen:

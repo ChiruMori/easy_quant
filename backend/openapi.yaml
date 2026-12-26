@@ -10,6 +10,12 @@
     "securitySchemes": {"cookieSession": {"type": "apiKey", "in": "cookie", "name": "session"}, "csrf": {"type": "apiKey", "in": "header", "name": "X-CSRF-Token"}}
   },
   "paths": {
+    "/market-data/coverage": {"get": {"operationId": "market_coverage", "summary": "证券覆盖", "responses": {"200": {"description": "证券覆盖"}}}},
+    "/market-data/indices": {"get": {"operationId": "market_indices", "summary": "指数目录", "responses": {"200": {"description": "指数目录"}}}},
+    "/market-data/etfs": {"get": {"operationId": "market_etfs", "summary": "ETF 目录", "responses": {"200": {"description": "ETF 目录"}}}},
+    "/market-data/industries": {"get": {"operationId": "market_industries", "summary": "申万行业快照", "responses": {"200": {"description": "申万行业快照"}}}},
+    "/market-data/overview": {"get": {"operationId": "market_overview", "summary": "市场概览", "responses": {"200": {"description": "市场概览"}}}},
+
     "/live-instances/{instance_id}/corporate-actions": {
       "get": {
         "operationId": "listCorporateActions",

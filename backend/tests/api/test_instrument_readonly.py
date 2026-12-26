@@ -33,6 +33,11 @@ def test_instrument_reads_require_login_and_do_not_grant_maintenance_permissions
     container.authentication.repository.save_user(replace(user, role=UserRole.USER))
     assert client.get(prefix).get_json()["data"]["name"] == "平安银行"
     result = client.get(prefix + "/daily-bars").get_json()["data"]
+    assert len(client.get(prefix + "/daily-bars?history=all").get_json()["data"]) == 1100
+    for resource in ("indices", "etfs", "industries", "coverage"):
+        path = "/api/v1/market-data/" + resource
+        assert anonymous.get(path).status_code == 401
+        assert client.get(path).status_code == 200
     assert len(result) == 180 and result[0]["trading_day"] == bars[-180]["trading_day"]
     result = client.get(prefix + "/daily-bars?start_day=2020-01-01").get_json()["data"]
     assert len(result) == 1000

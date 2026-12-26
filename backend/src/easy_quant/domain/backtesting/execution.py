@@ -5,7 +5,7 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
 from easy_quant.domain.backtesting.entities import Portfolio, SimulatedTrade
-from easy_quant.domain.market_data.indices import is_index
+from easy_quant.domain.market_data.indices import ETF_CATALOG, is_index
 from easy_quant.domain.strategies.entities import Signal
 
 CENT = Decimal("0.01")
@@ -36,8 +36,9 @@ def execute_signal(
         return None
     direction = Decimal(1) if signal.action == "buy" else Decimal(-1)
     base_price = reference_price if reference_price is not None else bar.close
-    slippage = (base_price * slippage_rate).quantize(CENT, rounding=ROUND_HALF_UP)
-    price = (base_price + direction * slippage).quantize(CENT, rounding=ROUND_HALF_UP)
+    tick = Decimal("0.001") if signal.symbol in ETF_CATALOG else CENT
+    slippage = (base_price * slippage_rate).quantize(tick, rounding=ROUND_HALF_UP)
+    price = (base_price + direction * slippage).quantize(tick, rounding=ROUND_HALF_UP)
     gross = price * signal.quantity
     fee = (gross * fee_rate).quantize(CENT, rounding=ROUND_HALF_UP)
     if signal.action == "buy":

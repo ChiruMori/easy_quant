@@ -47,7 +47,7 @@ def test_index_schedule_uses_publish_boundary_all_indices_and_existing_coverage(
     result = handler(
         Job("indices", "index-daily-update", "indices", {}, container.authentication.clock.now())
     )
-    assert result is not None and result["record_count"] == 14
+    assert result is not None and result["record_count"] == 2 * len(INDEX_CATALOG)
     assert [kwargs["symbols"][0] for _, kwargs in calls] == list(INDEX_CATALOG)
     assert all(
         dataset == "daily-bars" and kwargs["end_day"] == date(2026, 9, 29)

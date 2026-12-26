@@ -15,7 +15,7 @@ from easy_quant.application.services.acquisition import AcquisitionFailed, _safe
 from easy_quant.application.services.financial_sync import save_financial_rows
 from easy_quant.domain.market_data.calendar import TradingCalendar
 from easy_quant.domain.market_data.fundamentals import FINANCIAL_DATASETS
-from easy_quant.domain.market_data.indices import is_index
+from easy_quant.domain.market_data.indices import ETF_CATALOG, is_index
 from easy_quant.infrastructure.persistence.recovery import storage_failure
 
 logger = logging.getLogger(__name__)
@@ -174,7 +174,9 @@ def collect(container, job, enabled_sources):
             symbols = [
                 symbol
                 for symbol in sorted(instruments)
-                if not is_index(symbol) and not symbol.startswith(("4", "8", "92"))
+                if symbol not in ETF_CATALOG
+                and not is_index(symbol)
+                and not symbol.startswith(("4", "8", "92"))
             ]
             last_symbol = str(state.get("last_symbol") or "")
             next_index = bisect_right(symbols, last_symbol)
@@ -196,7 +198,9 @@ def collect(container, job, enabled_sources):
             symbols = [
                 symbol
                 for symbol in sorted(instruments)
-                if not is_index(symbol) and not symbol.startswith(("4", "8", "92"))
+                if symbol not in ETF_CATALOG
+                and not is_index(symbol)
+                and not symbol.startswith(("4", "8", "92"))
             ]
             state["security_status_start_index"] = bisect_right(
                 symbols, str(state.get("last_symbol") or "")
@@ -220,7 +224,9 @@ def collect(container, job, enabled_sources):
                 symbols = [
                     symbol
                     for symbol in sorted(instruments)
-                    if not is_index(symbol) and not symbol.startswith(("4", "8", "92"))
+                    if symbol not in ETF_CATALOG
+                    and not is_index(symbol)
+                    and not symbol.startswith(("4", "8", "92"))
                 ]
                 state["security_status_start_index"] = bisect_right(
                     symbols, str(state.get("last_symbol") or "")
@@ -336,7 +342,7 @@ def collect(container, job, enabled_sources):
             symbols = {
                 symbol
                 for symbol in container.market_data.instrument_symbols()
-                if not is_index(symbol)
+                if symbol not in ETF_CATALOG and not is_index(symbol)
             }
             if not symbols:
                 raise ValueError("证券清单为空，不能确认批量财务覆盖")
@@ -390,7 +396,9 @@ def collect(container, job, enabled_sources):
             symbols = [
                 symbol
                 for symbol in sorted(instruments)
-                if not is_index(symbol) and not symbol.startswith(("4", "8", "92"))
+                if symbol not in ETF_CATALOG
+                and not is_index(symbol)
+                and not symbol.startswith(("4", "8", "92"))
             ]
             batch_size = 10
             start_index = (

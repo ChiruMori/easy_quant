@@ -145,6 +145,12 @@ def _default_datasets() -> list[dict[str, Any]]:
 
     return [
         {
+            "key": "market-overview",
+            "name": "市场概览",
+            "description": "指数与在市股票涨跌分布，缓存一分钟",
+            "sources": [{"key": "tencent", "name": "腾讯行情", "enabled": True}],
+        },
+        {
             "key": "trading-status",
             "name": "停复牌状态",
             "description": _TRADING_STATUS_DESCRIPTION,
@@ -256,6 +262,7 @@ class Container:
     market_data: Any = None
     backtests: Any = None
     database_session: Any = None
+    market_overview: Any = None
     data_sync: MarketDataSyncService | None = None
     financial_bulk: Any = None
     collection_checkpoints: Any = field(default_factory=dict)
@@ -350,6 +357,9 @@ def build_container(settings: Settings | None = None) -> Container:
     container.data_sync = _build_market_data_sync(container, raw_cache)
     import httpx
 
+    from easy_quant.infrastructure.data_sources.tencent.overview import Overview
+
+    container.market_overview = Overview(httpx.Client(timeout=3, trust_env=False))
     from easy_quant.application.services.corporate_actions import sync_tdx_candidates
     from easy_quant.application.services.tdx_incremental import TdxDailyUpdateService
     from easy_quant.infrastructure.data_sources.cninfo_actions import CninfoEquitySource

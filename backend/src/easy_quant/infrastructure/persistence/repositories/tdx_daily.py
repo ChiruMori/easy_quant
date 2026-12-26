@@ -12,6 +12,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from easy_quant.application.services.tdx_incremental import DailyArchive, DayCheckpoint
+from easy_quant.domain.market_data.indices import ETF_CATALOG
 from easy_quant.infrastructure.persistence.bar_storage import BAR_STORAGE
 from easy_quant.infrastructure.persistence.models.market_data_records import (
     HistoryImportStockModel,
@@ -93,13 +94,18 @@ class SqlDailyStore:
                 for symbol in symbols:
                     exchange = (
                         "上海证券交易所"
-                        if symbol.startswith("6")
+                        if symbol.startswith(("5", "6"))
                         else "北京证券交易所"
                         if symbol.startswith(("4", "8", "92"))
                         else "深圳证券交易所"
                     )
                     instruments.append(
-                        dict(symbol=symbol, name="", status="unknown", exchange=exchange)
+                        dict(
+                            symbol=symbol,
+                            name=ETF_CATALOG.get(symbol, ""),
+                            status="active" if symbol in ETF_CATALOG else "unknown",
+                            exchange=exchange,
+                        )
                     )
                 statement = insert(cast(Table, InstrumentModel.__table__))
                 session.execute(

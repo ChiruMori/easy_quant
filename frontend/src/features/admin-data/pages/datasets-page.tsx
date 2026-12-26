@@ -143,7 +143,7 @@ export function DatasetsPage() {
         action={refreshSuspensions}
       />
       <PageHeader
-        title="数据管理"
+        title="数据源管理"
         description="维护股票与指数行情，查看覆盖并配置可用来源。"
         actions={
           <DropdownMenu>

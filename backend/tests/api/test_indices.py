@@ -22,7 +22,7 @@ def test_index_catalog_works_before_stock_refresh_without_writing():
     result = client.get("/api/v1/admin/market-data/indices")
     assert result.status_code == 200
     data = result.get_json()["data"]
-    assert len(data["items"]) == 7
+    assert {"sh000680", "sh000688"} <= {row["symbol"] for row in data["items"]}
     csi = next(row for row in data["items"] if row["symbol"] == "sh000300")
     assert csi["name"] == "沪深300" and csi["record_count"] == 0
     assert not csi["tradable"] and csi["sync_status"] == "未同步"

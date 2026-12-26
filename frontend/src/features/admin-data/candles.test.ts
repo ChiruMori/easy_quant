@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { aggregateCandles } from "./candles"
+import { aggregateCandles, indicators } from "./candles"
 import type { DailyBar } from "./types"
 
 const bars: DailyBar[] = [
@@ -34,6 +34,17 @@ const bars: DailyBar[] = [
 ]
 
 describe("A 股 K 线周期", () => {
+  it("EXPMA 与 SAR 只依赖当期及历史", () => {
+    const daily = aggregateCandles(bars, "day")
+    const { expma, sar } = indicators(daily)
+    expect(expma[1]).toBeCloseTo(10.2 + ((10.9 - 10.2) * 2) / 13)
+    expect(sar.slice(0, 2)).toEqual([null, 9.9])
+    expect(indicators(daily.slice(0, 2))).toEqual({
+      expma: expma.slice(0, 2),
+      sar: sar.slice(0, 2),
+    })
+  })
+
   it("日线按交易日排序且不修改原始数据", () => {
     const reversed = [...bars].reverse()
     expect(aggregateCandles(reversed, "day").map((bar) => bar.trading_day)).toEqual([
@@ -46,8 +57,22 @@ describe("A 股 K 线周期", () => {
 
   it("周线跨年按同一自然周聚合，月线按月聚合", () => {
     expect(aggregateCandles(bars, "week")).toEqual([
-      { trading_day: "2026-01-02", open: "10.10", high: "11.1", low: "9.9", close: "10.90" },
-      { trading_day: "2026-01-05", open: "10.90", high: "11.00", low: "10.30", close: "10.50" },
+      {
+        trading_day: "2026-01-02",
+        open: "10.10",
+        high: "11.1",
+        low: "9.9",
+        close: "10.90",
+        volume: "2",
+      },
+      {
+        trading_day: "2026-01-05",
+        open: "10.90",
+        high: "11.00",
+        low: "10.30",
+        close: "10.50",
+        volume: "1",
+      },
     ])
     expect(aggregateCandles(bars, "month")).toHaveLength(2)
     expect(aggregateCandles(bars, "month")[1]).toEqual({
@@ -56,6 +81,7 @@ describe("A 股 K 线周期", () => {
       high: "11.1",
       low: "10",
       close: "10.50",
+      volume: "2",
     })
   })
 })

@@ -13,7 +13,12 @@ from easy_quant.application.services.acquisition import AcquisitionFailed
 from easy_quant.domain.market_data.calendar import TradingCalendar
 from easy_quant.domain.market_data.entities import SemanticRequest
 from easy_quant.domain.market_data.fundamentals import FINANCIAL_DATASETS
-from easy_quant.domain.market_data.indices import INDEX_CATALOG, index_instruments, is_index
+from easy_quant.domain.market_data.indices import (
+    ETF_CATALOG,
+    INDEX_CATALOG,
+    index_instruments,
+    is_index,
+)
 from easy_quant.domain.market_data.quotes import normalize_live_quotes
 from easy_quant.domain.shared.errors import DomainError, StateConflictError
 
@@ -221,7 +226,7 @@ class MarketDataSyncService:
             raise ValueError("证券清单缺少在市股票，已取消退市状态更新")
         self.store.upsert_instruments(instruments)
         if not symbols:
-            self.store.mark_missing_instruments_delisted(active_symbols)
+            self.store.mark_missing_instruments_delisted(active_symbols | set(ETF_CATALOG))
         self.store.upsert_records(
             "security-status",
             [

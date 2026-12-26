@@ -12,7 +12,12 @@ import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 
-import { getInstrument, getInstrumentDailyBars, updateInstrumentStatus } from "../api"
+import {
+  getInstrument,
+  getInstrumentDailyBars,
+  updateInstrumentStatus,
+  useIndustries,
+} from "../api"
 import { aggregateCandles, type CandlePeriod } from "../candles"
 import { FinancialReportsPanel } from "../components/financial-reports-panel"
 import { FundamentalsPanel } from "../components/fundamentals-panel"
@@ -29,12 +34,13 @@ export function InstrumentDetailPage({ readOnly = false }: { readOnly?: boolean 
   const from: unknown = location.state?.from
   const returnTo =
     typeof from === "string" && from.startsWith("/") && !from.startsWith("//") ? from : "/backtests"
+  const isEtf = /^(5|159)/.test(symbol)
   const isIndex = /^(sh|sz)\d{6}$/i.test(symbol)
   const [range, setRange] = useState({ start: "", end: "" })
   const [appliedRange, setAppliedRange] = useState(range)
   const [period, setPeriod] = useState<CandlePeriod>("day")
   const [adjustment, setAdjustment] = useState<"raw" | "qfq" | "hfq">("qfq")
-  const priceBasis = isIndex ? "raw" : adjustment
+  const priceBasis = isIndex || isEtf ? "raw" : adjustment
   const [statusReason, setStatusReason] = useState("")
   const [statusMessage, setStatusMessage] = useState("")
   const [statusSaving, setStatusSaving] = useState(false)
@@ -48,6 +54,7 @@ export function InstrumentDetailPage({ readOnly = false }: { readOnly?: boolean 
     queryFn: () =>
       getInstrumentDailyBars(symbol, appliedRange.start, appliedRange.end, readOnly, priceBasis),
   })
+  const sector = useIndustries(!isIndex && !isEtf && readOnly).data?.[symbol]
   const chartData = useMemo(() => aggregateCandles(bars.data ?? [], period), [bars.data, period])
   if (instrument.isLoading) return <LoadingState label="正在加载股票详情" />
   if (instrument.error)
@@ -58,6 +65,7 @@ export function InstrumentDetailPage({ readOnly = false }: { readOnly?: boolean 
         <div className="min-w-0 flex-1 basis-64">
           <h1 className="text-2xl font-semibold [overflow-wrap:anywhere]">
             {instrument.data?.symbol} {instrument.data?.name}
+            {isEtf && <Badge>ETF</Badge>}
             {isIndex && <Badge variant="secondary">指数 · 不可交易</Badge>}
             {instrument.data?.status === "delisted" && (
               <Badge className="ml-2 align-middle" variant="secondary">
@@ -70,6 +78,11 @@ export function InstrumentDetailPage({ readOnly = false }: { readOnly?: boolean 
               </Badge>
             )}
           </h1>
+          {sector?.code && (
+            <Link to={"/market?industry=" + encodeURIComponent(sector.code)}>
+              <Badge>{sector.name}</Badge>
+            </Link>
+          )}
           <p className="text-muted-foreground">
             {instrument.data?.exchange} · 上市日期 {instrument.data?.listed_on ?? "未知"}
           </p>
@@ -80,7 +93,7 @@ export function InstrumentDetailPage({ readOnly = false }: { readOnly?: boolean 
           </Link>
         </Button>
       </div>
-      {!readOnly && !isIndex && instrument.data?.status !== "delisted" && (
+      {!readOnly && !isIndex && !isEtf && instrument.data?.status !== "delisted" && (
         <Card>
           <CardHeader>
             <CardTitle>交易状态</CardTitle>
@@ -141,8 +154,8 @@ export function InstrumentDetailPage({ readOnly = false }: { readOnly?: boolean 
         <CardHeader>
           <CardTitle>K 线图</CardTitle>
           <CardDescription>
-            红涨绿跌；支持拖动和滚轮缩放。默认读取最近 180 条日线，指定范围最多读取 1,000
-            条日线，周/月线由日线聚合。 默认叠加 MA5（5
+            红涨绿跌；支持拖动和滚轮缩放。默认加载全部日线，可通过图例切换 EXPMA12、SAR
+            和成交量，周/月线由日线聚合。 默认叠加 MA5（5
             {period === "day" ? "日" : period === "week" ? "周" : "月"}收盘均线），从所选区间的第 5
             根 K 线开始绘制；点击图例可隐藏。
           </CardDescription>
@@ -153,9 +166,9 @@ export function InstrumentDetailPage({ readOnly = false }: { readOnly?: boolean 
             onValueChange={(value) => setAdjustment(value as typeof adjustment)}
           >
             <TabsList aria-label="价格复权方式">
-              {!isIndex && <TabsTrigger value="qfq">前复权</TabsTrigger>}
+              {!isIndex && !isEtf && <TabsTrigger value="qfq">前复权</TabsTrigger>}
               <TabsTrigger value="raw">不复权</TabsTrigger>
-              {!isIndex && <TabsTrigger value="hfq">后复权</TabsTrigger>}
+              {!isIndex && !isEtf && <TabsTrigger value="hfq">后复权</TabsTrigger>}
             </TabsList>
             <TabsContent value={priceBasis} className="flex flex-col gap-4">
               <p className="text-sm text-muted-foreground" aria-live="polite">
@@ -226,13 +239,13 @@ export function InstrumentDetailPage({ readOnly = false }: { readOnly?: boolean 
                   <CandlestickChart bars={chartData} period={period} />
                 </Suspense>
               ) : (
-                <p className="text-muted-foreground">所选范围内没有日线数据，请先同步该股票。</p>
+                <p className="text-muted-foreground">所选范围内暂无日线数据。</p>
               )}
             </TabsContent>
           </Tabs>
         </CardContent>
       </Card>
-      {!isIndex && (
+      {!isIndex && !isEtf && (
         <>
           <FinancialReportsPanel key={`${symbol}-reports`} symbol={symbol} />
           <FinancialReportsPanel key={`${symbol}-business`} symbol={symbol} business />

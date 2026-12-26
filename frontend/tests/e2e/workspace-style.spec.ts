@@ -180,7 +180,7 @@ test("360px 普通用户可打开导航、切换页面且无管理入口或页�
   await page.getByRole("button", { name: "切换导航" }).click()
   const menu = page.getByRole("dialog")
   await expect(menu).toBeVisible()
-  await expect(menu.getByRole("link", { name: "数据管理" })).toHaveCount(0)
+  await expect(menu.getByRole("link", { name: "数据源管理" })).toHaveCount(0)
   await expect(menu.getByRole("link", { name: "系统管理" })).toHaveCount(0)
   await expect(menu.getByRole("link", { name: "指数数据" })).toHaveCount(0)
   await menu.getByRole("link", { name: "回测", exact: true }).click()

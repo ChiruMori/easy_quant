@@ -6,6 +6,7 @@ from easy_quant.api.dependencies import get_container
 from easy_quant.api.middleware.auth import require_user
 from easy_quant.api.responses import success
 from easy_quant.domain.market_data.fundamentals import FIELD_METADATA, FINANCIAL_DATASETS
+from easy_quant.domain.market_data.indices import ETF_CATALOG, INDEX_CATALOG
 from easy_quant.domain.shared.errors import ValidationError
 
 blueprint = Blueprint("market_data", __name__, url_prefix="/api/v1/market-data")
@@ -14,6 +15,14 @@ blueprint = Blueprint("market_data", __name__, url_prefix="/api/v1/market-data")
 def instrument_response(symbol: str):
     normalized = symbol.strip().lower().zfill(6)
     instrument = get_container().market_data.get_instrument(normalized)
+    if instrument is None and normalized in (INDEX_CATALOG | ETF_CATALOG):
+        instrument = {
+            "symbol": normalized,
+            "name": (INDEX_CATALOG | ETF_CATALOG)[normalized],
+            "exchange": "上海证券交易所"
+            if normalized.startswith(("sh", "5"))
+            else "深圳证券交易所",
+        }
     return success(instrument, status=200 if instrument is not None else 404)
 
 
@@ -49,6 +58,8 @@ def daily_bars_response(symbol: str):
             )
         except ValueError as error:
             raise ValidationError(str(error)) from error
+    if request.args.get("history") == "all":
+        return success(rows)
     return success(rows[-180:] if start_day is None and end_day is None else rows[-1000:])
 
 
@@ -165,3 +176,92 @@ def get_fundamental_records(symbol: str, dataset: str):
             "page_size": size,
         }
     )
+
+
+@blueprint.get("/coverage")
+@require_user
+def coverage():
+    from .admin_market_data import coverage_response
+
+    return coverage_response()
+
+
+@blueprint.get("/indices")
+@require_user
+def indices():
+    return catalog_response(INDEX_CATALOG)
+
+
+@blueprint.get("/etfs")
+@require_user
+def etfs():
+    return catalog_response(ETF_CATALOG)
+
+
+def catalog_response(catalog):
+    store = get_container().market_data
+    coverage = store.bar_coverage(list(catalog))
+    prices = store.closing_prices(coverage)
+    return success(
+        {
+            "items": [
+                {
+                    "symbol": symbol,
+                    "name": name,
+                    "first_trading_day": str(row.get("first_day") or ""),
+                    "last_trading_day": str(row.get("last_day") or ""),
+                    "record_count": row.get("count", 0),
+                    "last_close": prices.get(symbol),
+                }
+                for symbol, name in catalog.items()
+                for row in [coverage.get(symbol, {})]
+            ]
+        }
+    )
+
+
+@blueprint.get("/industries")
+@require_user
+def industries():
+    store = get_container().market_data
+    now = get_container().authentication.clock.now()
+    latest = {}
+    timestamps = {}
+    for row in store.list_records("sw-industry-memberships"):
+        symbol = str(row.get("symbol", ""))
+        stamp = str(row.get("available_at", ""))
+        if (
+            stamp
+            and datetime.fromisoformat(stamp) <= now
+            and (symbol not in timestamps or datetime.fromisoformat(stamp) >= timestamps[symbol])
+        ):
+            timestamps[symbol] = datetime.fromisoformat(stamp)
+            latest[symbol] = {
+                "name": row.get("industry_name"),
+                "code": row.get("industry_code"),
+            }
+    for item in store.list_instruments():
+        key = str(item["symbol"])
+        if key in latest:
+            latest[key]["security"] = item.get("name", "")
+    return success(latest)
+
+
+@blueprint.get("/overview")
+@require_user
+def overview():
+    container = get_container()
+    enabled = any(
+        s["enabled"] and s["key"] == "tencent"
+        for d in container.state.datasets
+        if d["key"] == "market-overview"
+        for s in d["sources"]
+    )
+    snapshot = (
+        container.market_overview.read(container.market_data)
+        if enabled and container.market_overview
+        else {}
+    )
+    if not snapshot:
+        raise ValidationError("行情暂不可用")
+    return success(snapshot)
