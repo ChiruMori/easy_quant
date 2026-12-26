@@ -114,15 +114,17 @@ def test_retries_are_bounded_per_symbol_and_only_exhaustion_counts_towards_stop(
     handler, job, store, _ = setup_job(*(publication(s, "2026-09-22") for s in symbols))
     fetch = Mock(return_value=failed(b"NameResolutionError"))
     monkeypatch.setattr(cninfo_actions.subprocess, "run", fetch)
-    for i, symbol in enumerate(symbols[:3]):
-        for delay in [15, 30, 60]:
+    retry = None
+    for delay in [15, 30, 60, 120, 240] + [300] * 9:
+        for _ in symbols:
             retry = handler(job)
             assert isinstance(retry, JobContinuation)
-            assert retry.resume_at == AS_OF + timedelta(seconds=delay)
-            assert retry.summary["completed"] == i
-            assert retry.summary["retry_symbol"] == symbol
-        if i < 2:
-            assert isinstance(handler(job), JobContinuation)
+            assert retry.summary["completed"] == 0
+        assert isinstance(retry, JobContinuation)
+        assert retry.resume_at == AS_OF + timedelta(seconds=delay)
+        assert retry.summary["retry_symbol"] == symbols[0]
+    for _ in range(2):
+        assert isinstance(handler(job), JobContinuation)
     with pytest.raises(AcquisitionFailed, match="连续失败") as exc:
         handler(job)
     assert exc.value.details["failed"] == symbols[:3]
@@ -130,7 +132,7 @@ def test_retries_are_bounded_per_symbol_and_only_exhaustion_counts_towards_stop(
     assert exc.value.details["failed_reasons"] == dict.fromkeys(
         symbols[:3], "巨潮权益资料域名解析失败"
     )
-    assert fetch.call_count == 12
+    assert fetch.call_count == 59
     assert not store.list_records("tdx-equity-checks")
 
 
@@ -172,3 +174,26 @@ def test_unchecked_and_missing_recent_events_before_older_refreshes():
         "000002",
         "000001",
     ]
+
+
+def test_retry_queue_survives_reload_and_does_not_block_healthy_symbol(monkeypatch):
+    handler, job, _, clock = setup_job(
+        *(publication(s, "2026-09-22") for s in ["000001", "000002"])
+    )
+    ok = subprocess.CompletedProcess([], 0, b"[]", b"")
+    dns = failed(b"NameResolutionError")
+    fetch = Mock(side_effect=[dns, ok, dns, dns, dns, ok])
+    monkeypatch.setattr(cninfo_actions.subprocess, "run", fetch)
+    for i in range(5):
+        step = handler(job)
+        assert isinstance(step, JobContinuation)
+        assert step.summary["completed"] == min(i, 1)
+        clock.now.return_value = step.resume_at
+        job.payload.update(json.loads(json.dumps(job.payload)))
+    result = handler(job)
+    assert isinstance(result, dict)
+    assert result["completed"] == 2 and result["recovered"] == 1
+    assert result["failed"] == []
+    assert [call.args[0][-1] for call in fetch.call_args_list] == ["000001", "000002"] + [
+        "000001"
+    ] * 4

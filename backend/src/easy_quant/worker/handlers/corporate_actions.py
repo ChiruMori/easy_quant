@@ -11,7 +11,7 @@ from easy_quant.domain.market_data.research_actions import TDX_PRICE_DATASET
 
 MAX_SYMBOLS = 12
 FAILURE_LIMIT = 3
-RETRY_DELAYS = (15, 30, 60)
+RETRY_DELAYS = (15, 30, 60, 120, 240) + (300,) * 9
 WINDOW = timedelta(days=14)
 
 
@@ -76,27 +76,28 @@ def register_corporate_action_handlers(registry, container):
         if cursor < len(symbols):
             symbol = symbols[cursor]
             retries = state.get("retries", 0)
+            if retries and "remaining" not in state:
+                # 旧任务只有当前证券已重试，其他证券仍需完整预算。
+                state["legacy_retries"] = retries
+                state["legacy_symbol"] = symbol
+                retries = state["retries"] = 0
+            state.setdefault("remaining", len(symbols) - cursor)
+            state["remaining"] -= 1
+            reasons = state.setdefault("retry_reasons", {})
+            attempts = retries + (
+                state.get("legacy_retries", 0) if symbol == state.get("legacy_symbol") else 0
+            )
             try:
                 result = enrich_tdx_equity(container.market_data, source, symbol, now, refresh=True)
             except (ValueError, RuntimeError) as error:
-                if isinstance(error, TransientEquityError) and retries < len(RETRY_DELAYS):
-                    delay = RETRY_DELAYS[retries]
-                    state["retries"] = retries + 1
-                    return JobContinuation(
-                        {
-                            **_summary(state),
-                            "status": "running",
-                            "retry_symbol": symbol,
-                            "retry_reason": _safe_source_error(error),
-                            "retry_after_seconds": delay,
-                            "retry_number": retries + 1,
-                            "retry_limit": len(RETRY_DELAYS),
-                        },
-                        container.authentication.clock.now() + timedelta(seconds=delay),
-                    )
-                state["failed"].append(symbol)
-                state["failed_reasons"][symbol] = _safe_source_error(error)
-                state["consecutive_failures"] += 1
+                if isinstance(error, TransientEquityError) and attempts < len(RETRY_DELAYS):
+                    reasons[symbol] = _safe_source_error(error)
+                    symbols.append(symbols.pop(cursor))
+                else:
+                    state["failed"].append(symbol)
+                    state["failed_reasons"][symbol] = _safe_source_error(error)
+                    state["consecutive_failures"] += 1
+                    state["cursor"] += 1
             else:
                 state["added"] += result["added"]
                 state["unresolved"] += len(result["missing"])
@@ -106,15 +107,33 @@ def register_corporate_action_handlers(registry, container):
                     state["recent_unresolved"] += sum(
                         abs(day(item["ex_date"]) - anchor) <= WINDOW for item in result["missing"]
                     )
-                if retries:
+                if attempts:
                     state["recovered"] = state.get("recovered", 0) + 1
                 state["consecutive_failures"] = 0
-            state["retries"] = 0
-            state["cursor"] += 1
+                state["cursor"] += 1
         stopped = state["consecutive_failures"] >= FAILURE_LIMIT
         result = _summary(state)
         if not stopped and state["cursor"] < len(symbols):
-            return JobContinuation({**result, "status": "running"}, now)
+            if state["remaining"]:
+                return JobContinuation({**result, "status": "running"}, now)
+            # 本轮已遍历完，游标之后只剩瞬时失败的证券。
+            symbol = symbols[state["cursor"]]
+            retries = state.get("retries", 0)
+            delay = RETRY_DELAYS[retries]
+            state["remaining"] = len(symbols) - state["cursor"]
+            state["retries"] = retries + 1
+            return JobContinuation(
+                {
+                    **result,
+                    "status": "running",
+                    "retry_symbol": symbol,
+                    "retry_reason": state["retry_reasons"][symbol],
+                    "retry_after_seconds": delay,
+                    "retry_number": retries + 1,
+                    "retry_limit": len(RETRY_DELAYS),
+                },
+                container.authentication.clock.now() + timedelta(seconds=delay),
+            )
         if state["failed"]:
             message = "权益来源连续失败，已结束本轮" if stopped else "部分证券权益资料请求失败"
             raise AcquisitionFailed(message, result)
