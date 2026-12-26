@@ -224,6 +224,7 @@ def test_unsupported_symbol_is_excluded_only_after_event_and_can_be_requested_ex
 def test_equity_source_timeout_is_killed_without_inheriting_application_secrets(monkeypatch):
     import subprocess
 
+    from easy_quant.application.ports.market_data import TransientEquityError
     from easy_quant.infrastructure.data_sources.cninfo_actions import CninfoEquitySource
 
     monkeypatch.setenv("DATABASE_URL", "never-export-this")
@@ -238,7 +239,7 @@ def test_equity_source_timeout_is_killed_without_inheriting_application_secrets(
             "easy_quant.infrastructure.data_sources.cninfo_actions.subprocess.run",
             side_effect=timeout,
         ),
-        pytest.raises(RuntimeError, match="超时"),
+        pytest.raises(TransientEquityError, match="超时"),
     ):
         CninfoEquitySource().fetch("000001")
 

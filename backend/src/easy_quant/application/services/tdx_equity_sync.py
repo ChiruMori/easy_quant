@@ -117,7 +117,9 @@ def enrich_tdx_equity(store, source, symbol: str, observed_at: datetime, *, refr
             )
             added.append(row)
         except (ValueError, KeyError, ArithmeticError) as error:
-            missing.append({"event_id": price["event_id"], "reason": str(error)})
+            missing.append(
+                {"event_id": price["event_id"], "ex_date": price["ex_date"], "reason": str(error)}
+            )
             if len(matches) == 1 and price["record_key"] in bound:
                 invalidated.append(price["event_id"])
     if added:
@@ -141,16 +143,16 @@ def enrich_tdx_equity(store, source, symbol: str, observed_at: datetime, *, refr
     return {"symbol": symbol, "added": len(added), "missing": missing}
 
 
-def enrichment_due(store, publication, now):
+def enrichment_priority(store, publication, recent_ids, now):
+    """仅对近期候选排序，已核对且无近期缺口的证券最后轮转复查。"""
     checks = store.list_records("tdx-equity-checks", publication["symbol"])
     if not checks:
-        return True
+        return 0, now
     previous = checks[0]
     if previous.get("price_keys") != sorted(event["record_key"] for event in publication["events"]):
-        return True
-    recent = any(
-        abs((day(event["ex_date"]) - now.astimezone(ZONE).date()).days) <= 14
-        for event in publication["events"]
-    )
-    interval = 1 if recent else 7 if previous.get("missing") else 90
-    return now - instant(previous["checked_at"]) >= timedelta(days=interval)
+        return 0, now
+    checked = instant(previous["checked_at"])
+    if now - checked < timedelta(days=1):
+        return None
+    has_gap = any(item["event_id"] in recent_ids for item in previous.get("missing", []))
+    return (1 if has_gap else 2), checked

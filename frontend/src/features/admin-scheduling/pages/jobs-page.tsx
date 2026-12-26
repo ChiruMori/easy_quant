@@ -20,8 +20,54 @@ import {
 } from "@/components/ui/table"
 import { localizedLabel } from "@/lib/labels"
 
-import { listJobs } from "../api"
+import { type JobRecord, listJobs } from "../api"
 import { formatBeijingTime } from "../time"
+
+function EquityResult({ job }: { job: JobRecord }) {
+  const result = job.result_summary ?? {}
+  const failed = Array.isArray(result.failed) ? result.failed.map(String) : []
+  const reasons = result.failed_reasons as Record<string, string> | undefined
+  const gaps = Number(result.unresolved ?? 0)
+  const recent = result.recent_unresolved
+  const waiting = job.status === "queued" && result.retry_symbol
+  return (
+    <div className="max-w-md min-w-56 space-y-1 text-sm break-words whitespace-normal">
+      <p>
+        已检查 {Number(result.completed ?? 0)} / {Number(result.total)} 只 · 新增权益{" "}
+        {Number(result.added ?? 0)} 条
+        {Number(result.recovered) > 0 && ` · 重试恢复 ${Number(result.recovered)} 只`}
+      </p>
+      <p className="text-muted-foreground">
+        公告证据缺口 {gaps} 条
+        {typeof recent === "number" &&
+          gaps > 0 &&
+          `（近期 ${recent} 条，窗口外 ${gaps - recent} 条）`}
+        {Number(result.deferred) > 0 &&
+          ` · ${result.status === "running" ? "待检查" : "本轮未处理"} ${Number(result.deferred)} 只`}
+      </p>
+      {Boolean(waiting) && (
+        <p role="status">
+          {String(result.retry_symbol)} · {String(result.retry_reason)}，已安排第{" "}
+          {Number(result.retry_number)} / {Number(result.retry_limit)} 次重试（间隔{" "}
+          {Number(result.retry_after_seconds)} 秒）
+        </p>
+      )}
+      {failed.length > 0 && (
+        <details className="text-destructive">
+          <summary className="cursor-pointer">请求失败 {failed.length} 只，展开查看原因</summary>
+          {failed.map((symbol) => (
+            <p key={symbol}>
+              {symbol} · {reasons?.[symbol] ?? "未记录原因"}
+            </p>
+          ))}
+        </details>
+      )}
+      {job.error_summary?.message && (
+        <p className="text-destructive">{job.error_summary.message}</p>
+      )}
+    </div>
+  )
+}
 
 export function JobsPage() {
   const [requestedPage, setPage] = useState(1)
@@ -140,15 +186,19 @@ export function JobsPage() {
                     (job.lease_expired ? "等待 worker 重新领取；请检查 worker 日志" : null) ||
                     (job.result_summary?.skipped ? String(job.result_summary.skipped) : null) ||
                     (job.job_type === "tdx-equity-enrichment" &&
-                    job.result_summary?.total !== undefined
-                      ? `已检查 ${Number(job.result_summary.completed ?? 0)} / ${Number(job.result_summary.total ?? 0)} 只；新增权益 ${Number(job.result_summary.added ?? 0)} 条；公告证据缺口 ${Number(job.result_summary.unresolved ?? 0)} 条；请求失败 ${Array.isArray(job.result_summary.failed) ? job.result_summary.failed.length : 0} 只${Number(job.result_summary.deferred ?? 0) > 0 ? `；本轮未处理 ${Number(job.result_summary.deferred)} 只` : ""}${job.error_summary?.message ? `；${job.error_summary.message}` : job.result_summary.status === "partial" ? "（存在缺口）" : ""}`
-                      : job.job_type === "tdx-daily-update" && job.result_summary
-                        ? job.result_summary.message
-                          ? String(job.result_summary.message)
-                          : `更新 ${Number(job.result_summary.imported_days ?? 0)} 日 / ${Number(job.result_summary.imported_rows ?? 0)} 条；未变化 ${Number(job.result_summary.unchanged_days ?? 0)} 日；休市 ${Number(job.result_summary.closed_days ?? 0)} 日`
-                        : job.job_type === "index-daily-update" && job.result_summary
-                          ? `同步 ${Number(job.result_summary.record_count ?? 0)} 条 · 截至 ${String(job.result_summary.end_day ?? "—")}`
-                          : job.error_summary?.message || "—")}
+                    job.result_summary?.total !== undefined ? (
+                      <EquityResult job={job} />
+                    ) : job.job_type === "tdx-daily-update" && job.result_summary ? (
+                      job.result_summary.message ? (
+                        String(job.result_summary.message)
+                      ) : (
+                        `更新 ${Number(job.result_summary.imported_days ?? 0)} 日 / ${Number(job.result_summary.imported_rows ?? 0)} 条；未变化 ${Number(job.result_summary.unchanged_days ?? 0)} 日；休市 ${Number(job.result_summary.closed_days ?? 0)} 日`
+                      )
+                    ) : job.job_type === "index-daily-update" && job.result_summary ? (
+                      `同步 ${Number(job.result_summary.record_count ?? 0)} 条 · 截至 ${String(job.result_summary.end_day ?? "—")}`
+                    ) : (
+                      job.error_summary?.message || "—"
+                    ))}
                 </TableCell>
               </TableRow>
             ))}

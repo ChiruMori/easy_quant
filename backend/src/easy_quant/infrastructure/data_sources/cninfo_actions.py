@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 
+from easy_quant.application.ports.market_data import TransientEquityError
 from easy_quant.infrastructure.data_sources.request_budget import before_data_request
 
 PROGRAM = """
@@ -44,21 +45,29 @@ class CninfoEquitySource:
                 check=False,
             )
         except subprocess.TimeoutExpired:
-            raise RuntimeError("巨潮权益资料请求超时，子进程已终止") from None
+            raise TransientEquityError("巨潮权益资料请求超时，子进程已终止") from None
         if result.returncode:
             for marker, reason in (
                 (b"NameResolutionError", "域名解析失败"),
+                (b"socket.gaierror", "域名解析失败"),
+                (b"ConnectTimeout", "连接超时"),
                 (b"ReadTimeout", "读取超时"),
                 (b"ConnectionError", "连接失败"),
-                (b"JSONDecodeError", "来源返回无效 JSON"),
-                (b"HTTPError", "HTTP 请求失败"),
             ):
                 if marker in result.stderr:
-                    raise RuntimeError(f"巨潮权益资料{reason}")
+                    raise TransientEquityError(f"巨潮权益资料{reason}")
+            if b"JSONDecodeError" in result.stderr:
+                raise RuntimeError("巨潮权益资料来源返回无效 JSON")
+            if b"HTTPError" in result.stderr:
+                raise RuntimeError("巨潮权益资料 HTTP 请求失败")
             raise RuntimeError("巨潮权益资料请求子进程异常退出")
         if len(result.stdout) > 2 * 1024 * 1024:
             raise RuntimeError("巨潮权益资料响应过大")
         rows = json.loads(result.stdout)
-        if not isinstance(rows, list) or len(rows) > 2000:
+        if (
+            not isinstance(rows, list)
+            or len(rows) > 2000
+            or not all(isinstance(row, dict) for row in rows)
+        ):
             raise ValueError("巨潮权益资料格式无效")
         return rows

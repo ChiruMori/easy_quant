@@ -7,6 +7,10 @@ from typing import Protocol
 from easy_quant.domain.market_data.entities import RawEnvelope, SemanticRequest
 
 
+class TransientEquityError(RuntimeError):
+    """可在原证券重试的权益请求故障，只携带脱敏原因。"""
+
+
 class DataSource(Protocol):
     key: str
 

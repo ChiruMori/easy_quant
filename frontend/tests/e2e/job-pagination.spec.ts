@@ -24,6 +24,20 @@ test("后台任务分页、刷新失败恢复及桌面和窄屏布局", async ({
             status: "succeeded",
             available_at: "2026-09-29T08:00:00Z",
             attempt_count: 1,
+            ...(index === 1 && {
+              job_type: "tdx-equity-enrichment",
+              status: "failed",
+              result_summary: {
+                total: 81,
+                completed: 12,
+                deferred: 69,
+                unresolved: 5,
+                recent_unresolved: 0,
+                failed: ["000002"],
+                failed_reasons: { "000002": "巨潮权益资料域名解析失败" },
+              },
+              error_summary: { message: "部分证券权益资料请求失败" },
+            }),
           })),
           total: 45,
           page: current,
@@ -37,12 +51,17 @@ test("后台任务分页、刷新失败恢复及桌面和窄屏布局", async ({
   await expect(page.getByRole("button", { name: "上一页" })).toBeDisabled()
   await page.getByRole("button", { name: "下一页" }).click()
   await expect(page.getByRole("cell", { name: "第2页任务1", exact: true })).toBeVisible()
+  await page.getByText("请求失败 1 只，展开查看原因").click()
+  await expect(page.getByText("000002 · 巨潮权益资料域名解析失败")).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath("jobs-desktop.png"), fullPage: true })
   await page.getByRole("spinbutton", { name: "跳转页码" }).fill("3")
   await page.getByRole("button", { name: "跳转", exact: true }).click()
   await expect(page.getByRole("button", { name: "下一页" })).toBeDisabled()
   await expect(page.getByRole("row")).toHaveCount(6)
   await page.setViewportSize({ width: 360, height: 900 })
+  await page.getByText("请求失败 1 只，展开查看原因").click()
+  await expect(page.getByText(/近期 0 条，窗口外 5 条/)).toBeVisible()
+  await expect(page.getByText("000002 · 巨潮权益资料域名解析失败")).toBeVisible()
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     .toBeTruthy()
