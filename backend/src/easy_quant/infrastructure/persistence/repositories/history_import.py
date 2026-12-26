@@ -10,6 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from easy_quant.domain.market_data.history import HistoryBar
+from easy_quant.domain.market_data.indices import ETF_CATALOG
 from easy_quant.infrastructure.persistence.bar_storage import BAR_STORAGE
 from easy_quant.infrastructure.persistence.models.market_data_records import (
     HistoryImportStockModel,
@@ -103,13 +104,18 @@ class SqlHistoryStore:
                 for symbol, stock_bars in stocks:
                     exchange = (
                         "上海证券交易所"
-                        if symbol.startswith("6")
+                        if symbol.startswith(("5", "6"))
                         else "北京证券交易所"
                         if symbol.startswith(("4", "8", "92"))
                         else "深圳证券交易所"
                     )
                     instruments.append(
-                        dict(symbol=symbol, name="", exchange=exchange, status="unknown")
+                        dict(
+                            symbol=symbol,
+                            name=ETF_CATALOG.get(symbol, ""),
+                            exchange=exchange,
+                            status="active" if symbol in ETF_CATALOG else "unknown",
+                        )
                     )
                     checkpoints.append(
                         dict(

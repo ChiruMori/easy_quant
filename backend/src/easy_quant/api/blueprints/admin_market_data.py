@@ -124,6 +124,10 @@ def update_source_order(dataset_key: str):
 @blueprint.get("/coverage")
 @require_admin
 def market_data_coverage():
+    return coverage_response()
+
+
+def coverage_response():
     store = get_container().market_data
     search = request.args.get("search", "").strip()
     sync_status = request.args.get("status", "").strip()

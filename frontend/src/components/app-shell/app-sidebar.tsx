@@ -31,6 +31,7 @@ import {
 } from "@/components/ui/sidebar"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
+const marketEntries = [["/market", "数据检索", Database]] as const
 const researchEntries = [
   ["/", "概览", Gauge],
   ["/strategies", "策略", FlaskConical],
@@ -39,7 +40,7 @@ const researchEntries = [
   ["/live", "实盘", Activity],
 ] as const
 const adminEntries = [
-  ["/admin/data", "数据管理", Database],
+  ["/admin/data", "数据源管理", Database],
   ["/admin", "系统管理", Settings],
 ] as const
 
@@ -50,10 +51,11 @@ export function AppSidebar() {
   const [toggleHintOpen, setToggleHintOpen] = useState(false)
   const navigate = useNavigate()
   const groups = [
-    { label: "研究空间", entries: researchEntries },
+    { label: "市场观察", entries: marketEntries },
+    { label: "量化研究", entries: researchEntries },
     ...(user?.role === "admin" ? [{ label: "平台管理", entries: adminEntries }] : []),
   ]
-  const activeTo = [...researchEntries, ...adminEntries]
+  const activeTo = [...marketEntries, ...researchEntries, ...adminEntries]
     .map(([to]) => to)
     .filter((to) => pathname === to || (to !== "/" && pathname.startsWith(`${to}/`)))
     .sort((left, right) => right.length - left.length)[0]

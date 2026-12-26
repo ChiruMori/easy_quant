@@ -104,3 +104,13 @@ def test_archive_identity_is_stable() -> None:
         sha256_stream(io.BytesIO(b"abc"))
         == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
     )
+
+
+def test_etf_day_uses_mills_and_separate_stock_filter():
+    from easy_quant.infrastructure.imports.tdx import RECORD, daily_symbol
+
+    assert daily_symbol("sh510300.day") == "510300"
+    assert daily_symbol("sz510300.day") is None
+    assert stock_symbol("sh510300.day") is None
+    bar = parse_day(RECORD.pack(20260928, 4123, 4200, 4090, 4100, 4100, 1000, 0), "510300")[0]
+    assert str(bar.open) == "4.123"

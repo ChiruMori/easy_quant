@@ -14,7 +14,7 @@ from importlib.resources import files
 
 from easy_quant.application.services.corporate_actions import identity
 from easy_quant.domain.market_data.corporate_actions import POLICY, day
-from easy_quant.infrastructure.imports.tdx import stock_symbol
+from easy_quant.infrastructure.imports.tdx import daily_symbol
 
 
 def decode_records(content: bytes):
@@ -45,7 +45,7 @@ def decode_records(content: bytes):
         try:
             symbol = code.rstrip(b"\x00").decode("ascii")
             market_name = {0: "sz", 1: "sh", 2: "bj"}.get(market)
-            if market_name is None or stock_symbol(f"{market_name}{symbol}.day") is None:
+            if market_name is None or daily_symbol(f"{market_name}{symbol}.day") is None:
                 continue
             ex_date = day(f"{stamp // 10000:04d}-{stamp // 100 % 100:02d}-{stamp % 100:02d}")
             if not 1 <= category <= 255 or (

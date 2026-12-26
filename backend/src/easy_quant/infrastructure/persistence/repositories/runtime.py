@@ -28,6 +28,7 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
 from easy_quant.domain.market_data.fundamentals import FINANCIAL_DATASETS
+from easy_quant.domain.market_data.indices import ETF_CATALOG
 from easy_quant.domain.market_data.status_history import same_status, status_changes
 from easy_quant.domain.scheduling.entities import Job
 from easy_quant.domain.shared.errors import StateConflictError
@@ -212,6 +213,14 @@ class InMemoryMarketDataStore:
     def bar_bounds(self) -> dict[str, dict[str, Any]]:
         return self.bar_coverage()
 
+    def closing_prices(self, coverage):
+        return {
+            row["symbol"]: str(row["close"])
+            for row in self.daily_bars.values()
+            if row["symbol"] in coverage
+            and str(row["trading_day"]) == str(coverage[row["symbol"]]["last_day"])
+        }
+
     def bar_adjustment(self, symbol: str) -> str | None:
         return _single_bar_adjustment(
             symbol,
@@ -366,7 +375,11 @@ class InMemoryMarketDataStore:
         coverage = self.bar_coverage()
         symbols = sorted(set(self.instruments) | set(coverage))
         if instrument_type == "stock":
-            symbols = [symbol for symbol in symbols if not symbol.startswith(("sh", "sz"))]
+            symbols = [
+                symbol
+                for symbol in symbols
+                if symbol not in ETF_CATALOG and not symbol.startswith(("sh", "sz"))
+            ]
         instrument_count = len(symbols)
         if search:
             needle = search.casefold()
@@ -711,6 +724,18 @@ class SqlAlchemyMarketDataStore:
             symbol: {"first_day": first, "last_day": last, "count": count}
             for symbol, first, last, count in rows
         }
+
+    def closing_prices(self, coverage):
+        from sqlalchemy import tuple_
+
+        if not coverage:
+            return {}
+        bar = self.storage.logical
+        keys = [(s, row["last_day"]) for s, row in coverage.items()]
+        statement = select(bar.symbol, bar.close).where(
+            tuple_(bar.symbol, bar.trading_day).in_(keys)
+        )
+        return {s: str(close) for s, close in self.session.execute(statement)}
 
     def bar_bounds(self) -> dict[str, dict[str, Any]]:
         # 没有 COUNT 才能利用 MIN/MAX 的 loose index scan 跳到每个标的端点。
@@ -1078,7 +1103,11 @@ class SqlAlchemyMarketDataStore:
         Bar = self.storage.physical
         # 页码跳转仅跳过主键；详情和日线聚合只读取选中的一页。
         symbols = select(InstrumentModel.symbol)
-        stock_filter = ~InstrumentModel.symbol.like("sh%") & ~InstrumentModel.symbol.like("sz%")
+        stock_filter = (
+            InstrumentModel.symbol.not_in(list(ETF_CATALOG))
+            & ~InstrumentModel.symbol.like("sh%")
+            & ~InstrumentModel.symbol.like("sz%")
+        )
         if instrument_type == "stock":
             symbols = symbols.where(stock_filter)
         if status == "已退市":

@@ -22,7 +22,7 @@ test("管理员登录、数据管理、任务管理与邀请注册主旅程", as
   await page.goto("/admin/data")
   await expect(page.getByText("日线 K 线")).toBeVisible()
   await expect(page.locator('a[aria-current="page"]')).toHaveCount(1)
-  await expect(sidebar.getByRole("link", { name: "数据管理", exact: true })).toHaveAttribute(
+  await expect(sidebar.getByRole("link", { name: "数据源管理", exact: true })).toHaveAttribute(
     "aria-current",
     "page",
   )

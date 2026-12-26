@@ -22,7 +22,7 @@ from easy_quant.application.services.tdx_incremental import (
     HolidayCalendar,
 )
 from easy_quant.infrastructure.data_sources.request_budget import before_data_request
-from easy_quant.infrastructure.imports.tdx import RECORD, parse_day, stock_symbol
+from easy_quant.infrastructure.imports.tdx import RECORD, daily_symbol, parse_day, price_scale
 
 DAILY_URL = "https://www.tdx.com.cn/products/data/data/g4day/{day}.zip"
 CALENDAR_URL = "https://www.tdx.com.cn/products/data/data/dbf/gbbq.zip"
@@ -60,7 +60,7 @@ def parse_daily(payload: bytes, day: date) -> DailyArchive:
                     symbol = raw_code.decode("ascii").rstrip("\x00 ")
                 except UnicodeDecodeError:
                     raise ValueError("COD 股票代码不是 ASCII") from None
-                if stock_symbol(f"{market}{symbol}.day") is None:
+                if daily_symbol(f"{market}{symbol}.day") is None:
                     continue
                 if symbol in seen:
                     raise ValueError("增量包存在重复 A 股代码")
@@ -80,7 +80,11 @@ def parse_daily(payload: bytes, day: date) -> DailyArchive:
                 if any(value <= 0 for value in prices):
                     raise ValueError("成交行情价格必须为正")
                 cents = [
-                    int((Decimal(str(value)) * 100).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+                    int(
+                        (Decimal(str(value)) * price_scale(symbol)).quantize(
+                            Decimal(1), rounding=ROUND_HALF_UP
+                        )
+                    )
                     for value in prices
                 ]
                 raw_volume = volume if volume <= 0xFFFFFFFF else volume // 100
