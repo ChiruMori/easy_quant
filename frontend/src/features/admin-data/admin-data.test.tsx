@@ -97,7 +97,7 @@ vi.mock("./api", () => ({
   startAcquisition: controls.startAcquisition,
   getAcquisition: controls.getAcquisition,
 }))
-import { DatasetsPage } from "./pages/datasets-page"
+import { DatasetsPage, MaintenancePage } from "./pages/datasets-page"
 
 afterEach(() => {
   cleanup()
@@ -113,7 +113,7 @@ describe("数据管理主旅程", () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
         <MemoryRouter>
-          <DatasetsPage />
+          <MaintenancePage />
         </MemoryRouter>
       </QueryClientProvider>,
     )
@@ -127,7 +127,7 @@ describe("数据管理主旅程", () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
         <MemoryRouter>
-          <DatasetsPage />
+          <MaintenancePage />
         </MemoryRouter>
       </QueryClientProvider>,
     )
@@ -155,7 +155,7 @@ describe("数据管理主旅程", () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
         <MemoryRouter>
-          <DatasetsPage />
+          <MaintenancePage />
         </MemoryRouter>
       </QueryClientProvider>,
     )
@@ -172,7 +172,7 @@ describe("数据管理主旅程", () => {
     })
     expect(await screen.findByText(/已确认 4 只股票整日停牌/)).toBeInTheDocument()
   })
-  it("展示数据集及股票数据覆盖", () => {
+  it("来源页面不请求股票列表", () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
         <MemoryRouter>
@@ -182,16 +182,26 @@ describe("数据管理主旅程", () => {
     )
     expect(screen.getByText("日线 K 线")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "数据维护" })).toBeInTheDocument()
-    expect(screen.getByRole("tab", { name: "股票" })).toHaveAttribute("aria-selected", "true")
-    expect(screen.getByRole("tab", { name: "指数" })).toBeInTheDocument()
-    expect(screen.getByText(/当前应更新至 2026-10-14/)).toBeInTheDocument()
-    expect(screen.getByText(/当前按工作日估算/)).toBeInTheDocument()
-    expect(controls.startAcquisition).not.toHaveBeenCalled()
     expect(screen.getByRole("button", { name: "AKShare 已启用" })).toHaveAttribute(
       "aria-pressed",
       "true",
     )
     expect(screen.queryByRole("button", { name: "保存来源配置" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("table")).not.toBeInTheDocument()
+  })
+  it("展示股票数据覆盖", () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <MaintenancePage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    expect(screen.getByRole("tab", { name: "股票" })).toHaveAttribute("aria-selected", "true")
+    expect(screen.getByRole("tab", { name: "指数" })).toBeInTheDocument()
+    expect(screen.getByText(/当前应更新至 2026-10-14/)).toBeInTheDocument()
+    expect(screen.getByText(/当前按工作日估算/)).toBeInTheDocument()
+    expect(controls.startAcquisition).not.toHaveBeenCalled()
     expect(screen.getByText(/000001 平安银行/)).toBeInTheDocument()
     expect(screen.getAllByText("完全同步").length).toBeGreaterThan(0)
     expect(screen.getByText("已更新")).toBeInTheDocument()
@@ -204,7 +214,7 @@ describe("数据管理主旅程", () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
         <MemoryRouter>
-          <DatasetsPage />
+          <MaintenancePage />
         </MemoryRouter>
       </QueryClientProvider>,
     )
@@ -234,7 +244,7 @@ describe("数据管理主旅程", () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
         <MemoryRouter>
-          <DatasetsPage />
+          <MaintenancePage />
         </MemoryRouter>
       </QueryClientProvider>,
     )

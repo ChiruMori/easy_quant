@@ -147,7 +147,7 @@ def _default_datasets() -> list[dict[str, Any]]:
         {
             "key": "market-overview",
             "name": "市场概览",
-            "description": "指数与在市股票涨跌分布，缓存一分钟",
+            "description": "指数与股票涨跌分布，收盘后缓存到下次盘前",
             "sources": [{"key": "tencent", "name": "腾讯行情", "enabled": True}],
         },
         {
@@ -262,6 +262,7 @@ class Container:
     market_data: Any = None
     backtests: Any = None
     database_session: Any = None
+    source_calls: Any = None
     market_overview: Any = None
     data_sync: MarketDataSyncService | None = None
     financial_bulk: Any = None
@@ -354,12 +355,17 @@ def build_container(settings: Settings | None = None) -> Container:
     container.factor_statistics = SqlFactorStatistics(create_session_factory(engine))
     container.resource_lifecycle = SqlResourceLifecycleStore(create_session_factory(engine))
     raw_cache = SqlAlchemyCompressedRawCache(session, create_session_factory(engine))
+    from easy_quant.infrastructure.persistence.source_calls import SourceCalls
+
+    container.source_calls = SourceCalls(create_session_factory(engine))
     container.data_sync = _build_market_data_sync(container, raw_cache)
     import httpx
 
     from easy_quant.infrastructure.data_sources.tencent.overview import Overview
 
-    container.market_overview = Overview(httpx.Client(timeout=3, trust_env=False))
+    container.market_overview = Overview(
+        httpx.Client(timeout=3, trust_env=False), container.source_calls.record
+    )
     from easy_quant.application.services.corporate_actions import sync_tdx_candidates
     from easy_quant.application.services.tdx_incremental import TdxDailyUpdateService
     from easy_quant.infrastructure.data_sources.cninfo_actions import CninfoEquitySource
@@ -612,7 +618,7 @@ def _build_market_data_sync(container: Container, raw_cache: Any) -> MarketDataS
         retry_by_round=True,
     )
 
-    return MarketDataSyncService(
+    sync = MarketDataSyncService(
         {
             "securities": acquisition([sina_market], securities=True),
             "trading-status": acquisition([eastmoney]),
@@ -626,6 +632,11 @@ def _build_market_data_sync(container: Container, raw_cache: Any) -> MarketDataS
         },
         container.market_data,
     )
+    if container.source_calls:
+        for service in sync.acquisitions.values():
+            if isinstance(service, AcquisitionService):
+                service.record_call = container.source_calls.record
+    return sync
 
 
 def build_worker():

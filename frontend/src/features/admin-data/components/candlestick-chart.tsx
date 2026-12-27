@@ -23,6 +23,8 @@ registerModules([
   CanvasRenderer,
 ])
 
+const formatPrice = (value: number) => String(Number(value.toFixed(3)))
+export const formatVolume = (value: number) => Number((value / 1e8).toFixed(5)) + "亿"
 export function formatCandleTooltip(
   bar: CandleBar,
   average?: number | null,
@@ -31,10 +33,10 @@ export function formatCandleTooltip(
   const day = bar.trading_day.replace(/[^0-9-]/g, "")
   return [
     `日期：${day}`,
-    `开盘：${Number(bar.open)}`,
-    `收盘：${Number(bar.close)}`,
-    `最低：${Number(bar.low)}`,
-    `最高：${Number(bar.high)}`,
+    `开盘：${formatPrice(Number(bar.open))}`,
+    `收盘：${formatPrice(Number(bar.close))}`,
+    `最低：${formatPrice(Number(bar.low))}`,
+    `最高：${formatPrice(Number(bar.high))}`,
     ...(average === null || average === undefined ? [] : [`${label}：${average.toFixed(2)}`]),
   ].join("<br/>")
 }
@@ -51,8 +53,8 @@ export function candlestickOption(
   return {
     animation: false,
     grid: [
-      { left: 58, right: 16, top: 65, height: "49%" },
-      { left: 58, right: 16, top: "68%", height: "15%" },
+      { left: 74, right: 16, top: 65, height: "49%" },
+      { left: 74, right: 16, top: "68%", height: "15%" },
     ],
     axisPointer: { link: [{ xAxisIndex: "all" }] },
     legend: {
@@ -71,7 +73,7 @@ export function candlestickOption(
         return bar
           ? formatCandleTooltip(bar, average[index], label) +
               "<br/>成交量：" +
-              Number(bar.volume ?? 0)
+              formatVolume(Number(bar.volume ?? 0))
           : ""
       },
     },
@@ -82,13 +84,19 @@ export function candlestickOption(
       axisLabel: { show: gridIndex === 1 },
     })),
     yAxis: [
-      { type: "value", scale: true },
+      {
+        type: "value",
+        scale: true,
+        axisLabel: { formatter: formatPrice },
+        axisPointer: { label: { formatter: ({ value }) => formatPrice(Number(value)) } },
+      },
       {
         type: "value",
         gridIndex: 1,
         splitNumber: 2,
+        axisPointer: { label: { formatter: ({ value }) => formatVolume(Number(value)) } },
         axisLabel: {
-          formatter: (n: number) => Intl.NumberFormat("zh-CN", { notation: "compact" }).format(n),
+          formatter: formatVolume,
         },
       },
     ],

@@ -29,7 +29,7 @@ test("因子—策略保存运行—回测—实盘的真实前后端旅程", as
   await page.getByRole("button", { name: "确认导入" }).click()
   await expect(page.getByText(/已导入/)).toBeVisible()
 
-  await page.goto("/admin/data")
+  await page.goto("/admin/data?tab=stocks")
   await page.getByLabel("名称或代码").fill("000001")
   await page.getByRole("button", { name: "搜索" }).click()
   await page.getByRole("link", { name: /000001/ }).click()

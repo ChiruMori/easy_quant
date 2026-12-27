@@ -32,8 +32,8 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
 const marketEntries = [["/market", "数据检索", Database]] as const
+const homeEntries = [["/", "概览", Gauge]] as const
 const researchEntries = [
-  ["/", "概览", Gauge],
   ["/strategies", "策略", FlaskConical],
   ["/factors", "因子", FunctionSquare],
   ["/backtests", "回测", ChartNoAxesCombined],
@@ -51,11 +51,12 @@ export function AppSidebar() {
   const [toggleHintOpen, setToggleHintOpen] = useState(false)
   const navigate = useNavigate()
   const groups = [
+    { label: "", entries: homeEntries },
     { label: "市场观察", entries: marketEntries },
     { label: "量化研究", entries: researchEntries },
     ...(user?.role === "admin" ? [{ label: "平台管理", entries: adminEntries }] : []),
   ]
-  const activeTo = [...marketEntries, ...researchEntries, ...adminEntries]
+  const activeTo = [...homeEntries, ...marketEntries, ...researchEntries, ...adminEntries]
     .map(([to]) => to)
     .filter((to) => pathname === to || (to !== "/" && pathname.startsWith(`${to}/`)))
     .sort((left, right) => right.length - left.length)[0]
@@ -121,7 +122,7 @@ export function AppSidebar() {
       <SidebarContent>
         {groups.map(({ label, entries }) => (
           <SidebarGroup key={label}>
-            <SidebarGroupLabel>{label}</SidebarGroupLabel>
+            {label && <SidebarGroupLabel>{label}</SidebarGroupLabel>}
             <SidebarGroupContent>
               <SidebarMenu>
                 {entries.map(([to, title, Icon]) => (

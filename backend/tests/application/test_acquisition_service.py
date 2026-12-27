@@ -216,3 +216,18 @@ def test_invalid_quote_price_never_counts_as_source_success(price):
             SemanticRequest("live-quotes", {"symbols": ["000001"]}, "q"),
             json.dumps([{"code": "000001", "price": price}]).encode(),
         )
+
+
+def test_source_counts_retries_but_skips_cache_hits(fixed_now):
+    calls = []
+    service = AcquisitionService(
+        [Source("a", failures=1)],
+        MemoryCache(),
+        FixedClock(fixed_now),
+        VirtualSleeper(),
+        record_call=lambda *args: calls.append(args),
+    )
+    request = SemanticRequest("bars", {}, "identity")
+    service.acquire(request)
+    service.acquire(request)
+    assert calls == [("bars", "a", False), ("bars", "a", True)]

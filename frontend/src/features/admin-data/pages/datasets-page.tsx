@@ -49,10 +49,10 @@ import { SourceToggleForm } from "../components/source-toggle-form"
 import type { Acquisition } from "../types"
 import { IndicesPanel } from "./indices-page"
 
-export function DatasetsPage() {
+export function MaintenancePage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const tab = searchParams.get("tab") === "indices" ? "indices" : "stocks"
-  const query = useDatasets()
+
   const queryClient = useQueryClient()
   const [page, setPage] = useState(1)
   const [pageInput, setPageInput] = useState("1")
@@ -91,9 +91,6 @@ export function DatasetsPage() {
       void queryClient.invalidateQueries({ queryKey: ["admin", "market-data", "coverage"] })
     }
   }, [currentSyncTask, handledTaskId, queryClient])
-  if (query.isLoading) return <LoadingState label="正在加载数据集" />
-  if (query.error) return <ErrorState title="无法加载数据集" message={query.error.message} />
-
   async function enqueueSync(symbol: string, endDay: string, startDay: string) {
     setSyncingSymbol(symbol)
     setSyncError("")
@@ -143,8 +140,8 @@ export function DatasetsPage() {
         action={refreshSuspensions}
       />
       <PageHeader
-        title="数据源管理"
-        description="维护股票与指数行情，查看覆盖并配置可用来源。"
+        title="行情维护"
+        description="查看行情覆盖，补采数据或刷新停复牌状态。"
         actions={
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -193,14 +190,14 @@ export function DatasetsPage() {
           </DropdownMenu>
         }
       />
-      <div className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="grid min-w-0 items-start gap-5">
         <section aria-label="标的数据" className="min-w-0">
           <Tabs
             value={tab}
             onValueChange={(value) => {
               const next = new URLSearchParams(searchParams)
               if (value === "indices") next.set("tab", "indices")
-              else next.delete("tab")
+              else next.set("tab", "stocks")
               setSearchParams(next, { replace: true })
             }}
           >
@@ -472,36 +469,128 @@ export function DatasetsPage() {
             </TabsContent>
           </Tabs>
         </section>
-        <aside id="sources" aria-label="数据来源" className="flex min-w-0 flex-col gap-3">
-          <div>
-            <h2 className="text-base font-semibold">数据来源</h2>
-            <p className="mt-1 text-xs text-muted-foreground">
-              点击即保存 · 高亮为启用 · 失败时切换来源
-            </p>
-          </div>
-          {query.data?.map((dataset) => (
-            <Card key={dataset.key} id={`dataset-${dataset.key}`} className="gap-3 py-3">
-              <CardHeader className="gap-1 px-4 sm:px-4">
-                <CardTitle>{dataset.name}</CardTitle>
-                <CardDescription className="text-xs">{dataset.description}</CardDescription>
-              </CardHeader>
-              <CardContent className="px-4 sm:px-4">
-                <SourceToggleForm
-                  sources={dataset.sources}
-                  onSave={async (sources) => {
-                    await updateDatasetSources(
-                      dataset.key,
-                      sources.map((source) => source.key),
-                      sources.filter((source) => source.enabled).map((source) => source.key),
-                    )
-                    await queryClient.invalidateQueries({ queryKey: ["admin", "datasets"] })
-                  }}
-                />
-              </CardContent>
-            </Card>
-          ))}
-        </aside>
       </div>
+    </div>
+  )
+}
+export function DatasetsPage() {
+  const [params] = useSearchParams()
+  return ["stocks", "indices"].includes(params.get("tab") ?? "") ? (
+    <MaintenancePage />
+  ) : (
+    <SourcesPage />
+  )
+}
+function SourcesPage() {
+  const query = useDatasets()
+  const queryClient = useQueryClient()
+  if (query.isLoading) return <LoadingState label="正在加载数据集" />
+  if (query.error) return <ErrorState title="无法加载数据集" message={query.error.message} />
+
+  return (
+    <div className="flex min-w-0 flex-col gap-5">
+      <PageHeader
+        title="数据源管理"
+        description="点击来源切换启停，立即保存。统计按数据集累计，缓存命中不计入调用。"
+        actions={
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button>
+                <Database data-icon="inline-start" />
+                数据维护
+                <ChevronDown data-icon="inline-end" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuGroup>
+                <DropdownMenuItem asChild>
+                  <Link to="/admin/data/import">
+                    <FileUp />
+                    上传数据
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <Link to="/admin/data/acquisitions">
+                    <Database />
+                    范围拉取
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <Link to="/admin/data?tab=stocks">行情维护</Link>
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuGroup>
+                <DropdownMenuItem asChild>
+                  <Link to="/admin/schedules">
+                    <CalendarClock />
+                    定时与整体维护
+                  </Link>
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        }
+      />
+      <aside
+        id="sources"
+        aria-label="数据来源"
+        className="grid min-w-0 gap-4 lg:grid-cols-2 2xl:grid-cols-3"
+      >
+        {query.data?.map((dataset) => (
+          <Card
+            key={dataset.key}
+            id={`dataset-${dataset.key}`}
+            className="min-w-0 justify-between gap-4 py-4"
+          >
+            <CardHeader className="gap-1 px-4 sm:px-4">
+              <CardTitle>{dataset.name}</CardTitle>
+              <CardDescription className="text-xs">{dataset.description}</CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-3 px-4 sm:px-4">
+              <div className="space-y-2 text-xs tabular-nums">
+                <div className="grid grid-cols-[1fr_4rem_4rem] gap-2 text-muted-foreground">
+                  <span>来源</span>
+                  <span className="text-right">调用次数</span>
+                  <span className="text-right">成功率</span>
+                </div>
+                {dataset.sources.map((source) => (
+                  <div
+                    key={source.key}
+                    className="grid grid-cols-[1fr_4rem_4rem] items-center gap-2 border-t pt-2"
+                  >
+                    <span className="flex flex-wrap items-center gap-1 font-medium">
+                      {source.name}
+                      {source.latest && (
+                        <Badge variant={source.last_success ? "secondary" : "destructive"}>
+                          最近调用 · {source.last_success ? "成功" : "失败"}
+                        </Badge>
+                      )}
+                    </span>
+                    <span className="text-right">{source.calls ?? 0}</span>
+                    <span className="text-right">
+                      {source.calls
+                        ? (((source.successes ?? 0) * 100) / source.calls).toFixed(1) + "%"
+                        : "—"}
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <SourceToggleForm
+                sources={dataset.sources}
+                onSave={async (sources) => {
+                  await updateDatasetSources(
+                    dataset.key,
+                    sources.map((source) => source.key),
+                    sources.filter((source) => source.enabled).map((source) => source.key),
+                  )
+                  await queryClient.invalidateQueries({ queryKey: ["admin", "datasets"] })
+                }}
+              />
+            </CardContent>
+          </Card>
+        ))}
+      </aside>
     </div>
   )
 }

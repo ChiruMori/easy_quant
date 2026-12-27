@@ -62,7 +62,9 @@ class AcquisitionService:
         shuffle: Callable[[list[DataSource]], None] = random.shuffle,
         validate: Callable[[SemanticRequest, bytes], None] | None = None,
         retry_by_round: bool = False,
+        record_call: Callable[[str, str, bool], None] | None = None,
     ) -> None:
+        self.record_call = record_call
         self.sources = sources
         self.cache = cache
         self.clock = clock
@@ -149,6 +151,8 @@ class AcquisitionService:
             except StorageFailure:
                 raise
             except Exception as error:
+                if self.record_call:
+                    self.record_call(request.dataset_key, source.key, False)
                 response = getattr(error, "response", None)
                 if response is not None and getattr(response, "status_code", None) == 429:
                     rate_limited = True
@@ -171,6 +175,8 @@ class AcquisitionService:
                 ):
                     self.sleeper.sleep(self.retry.delay_seconds(attempt))
                 continue
+            if self.record_call:
+                self.record_call(request.dataset_key, source.key, True)
             # Persistence failures are infrastructure failures, not a reason to refetch.
             self.cache.put(envelope)
             attempts.append(SourceAttempt(source.key, attempt, AttemptStatus.SUCCEEDED))

@@ -1,8 +1,21 @@
 import { describe, expect, it } from "vitest"
 
-import { candlestickOption, formatCandleTooltip } from "./candlestick-chart"
+import { candlestickOption, formatCandleTooltip, formatVolume } from "./candlestick-chart"
 
 describe("A 股 K 线配置", () => {
+  it("复权价最多三位小数，成交量使用亿", () => {
+    expect(
+      formatCandleTooltip({
+        trading_day: "2026-10-09",
+        open: "12.12356789012",
+        close: "13",
+        high: "14",
+        low: "11",
+      }),
+    ).toContain("开盘：12.124")
+    expect(formatVolume(125000000)).toBe("1.25亿")
+  })
+
   it("MA5 从所选区间第五个交易日起绘制，使用历史五日收盘且不泄漏后续值", () => {
     const bars = ["0.1", "0.2", "0.3", "0.4", "0.5", "100"].map((close, index) => ({
       trading_day: `2026-09-${21 + index}`,

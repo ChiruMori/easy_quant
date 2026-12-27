@@ -89,9 +89,31 @@ def _coverage_status(first_day: date | None, last_day: date | None, target_day: 
 @blueprint.get("/datasets")
 @require_admin
 def list_datasets():
+    from copy import deepcopy
+
     from easy_quant.bootstrap import ensure_dataset_catalog
 
-    return success(ensure_dataset_catalog(get_container().state.datasets))
+    container = get_container()
+    datasets = deepcopy(ensure_dataset_catalog(container.state.datasets))
+    stats = container.source_calls.snapshot() if container.source_calls else []
+    for dataset in datasets:
+        key = dataset["key"]
+        if key == "market-overview":
+            dataset["description"] = "指数与股票涨跌分布，收盘后缓存到下次盘前"
+        rows = [
+            r for r in stats if r["dataset"] == ("securities" if key == "security-status" else key)
+        ]
+        for source in dataset.get("sources", []):
+            source["name"] = source.get("name", source["key"]).removesuffix("（直连）")
+            row = next((r for r in rows if r["source"] == source["key"]), None)
+            if row:
+                source.update(
+                    calls=row["calls"],
+                    successes=row["successes"],
+                    latest=row is rows[0],
+                    last_success=bool(row["last_success"]),
+                )
+    return success(datasets)
 
 
 @blueprint.put("/datasets/<dataset_key>/sources")
@@ -127,7 +149,7 @@ def market_data_coverage():
     return coverage_response()
 
 
-def coverage_response():
+def coverage_response(*, with_prices=False):
     store = get_container().market_data
     search = request.args.get("search", "").strip()
     sync_status = request.args.get("status", "").strip()
@@ -156,6 +178,9 @@ def coverage_response():
         instrument_type=request.args.get("instrument_type", ""),
     )
     rows = []
+    from .market_data import quote_fields
+
+    prices = store.recent_closes([r["symbol"] for r in summaries]) if with_prices else {}
     observations = {
         (str(row["symbol"]), str(row["requested_end_day"])): row
         for row in store.list_records("daily-bar-availability")
@@ -188,6 +213,7 @@ def coverage_response():
             {
                 "symbol": symbol,
                 "name": summary.get("name", ""),
+                **(quote_fields(prices.get(symbol, [])) if with_prices else {}),
                 "exchange": summary.get("exchange", _exchange(symbol)),
                 "listed_on": summary.get("listed_on"),
                 "status": summary.get("status", "active"),
