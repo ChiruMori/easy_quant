@@ -46,3 +46,68 @@ def test_etf_preserves_tick_for_round_trip():
             portfolio, Signal("510300", side, Decimal(100), "test"), bar, Decimal(0), Decimal(0)
         )
         assert trade and trade.price == bar.close and portfolio.cash == Decimal(cash)
+
+
+def test_closed_market_cache_respects_holiday_and_missing_quotes():
+    from datetime import datetime
+
+    from easy_quant.domain.market_data.calendar import TradingCalendar
+    from easy_quant.infrastructure.data_sources.tencent.overview import cache_seconds
+
+    calendar = TradingCalendar({date(2026, 9, 30), date(2026, 10, 9)})
+    snap = {"counts": [1, 2, 3, 4, 5], "indices": [{"time": "20260930150000"}] * 3}
+    start = datetime.fromisoformat("2026-09-30T15:35:00+08:00")
+    opening = datetime.fromisoformat("2026-10-09T09:10:00+08:00")
+    assert cache_seconds(start, calendar, snap) == (opening - start).total_seconds()
+    assert cache_seconds(opening, calendar, snap) == 60
+    assert cache_seconds(start, calendar, {}) == 60
+
+
+def test_recent_close_and_decade():
+    container, client, _ = setup()
+    store = container.market_data
+    store.upsert_instruments([{"symbol": "000001", "name": "平安银行"}])
+    store.upsert_bars(
+        [
+            dict(
+                symbol="000001",
+                trading_day=day,
+                open="10",
+                high="13",
+                low="9",
+                close=close,
+                volume="10",
+            )
+            for day, close in [("2015-09-01", "9"), ("2026-09-25", "11"), ("2026-09-24", "10")]
+        ]
+    )
+    item = client.get("/api/v1/market-data/coverage").get_json()["data"]["items"][0]
+    assert (item["last_close"], item["previous_close"]) == ("11", "10")
+    assert (
+        len(
+            client.get(
+                "/api/v1/market-data/instruments/000001/daily-bars?history=decade"
+            ).get_json()["data"]
+        )
+        == 2
+    )
+
+
+def test_dataset_stats_are_read_only_and_identify_latest_failure():
+    from types import SimpleNamespace
+
+    container, client, _ = setup()
+    container.source_calls = SimpleNamespace(
+        snapshot=lambda: [
+            dict(
+                dataset="daily-bars", source="eastmoney", calls=4, successes=3, last_success=False
+            ),
+            dict(dataset="daily-bars", source="akshare", calls=1, successes=1, last_success=True),
+        ]
+    )
+    data = client.get("/api/v1/admin/market-data/datasets").get_json()["data"]
+    assert not any("（直连）" in s["name"] for row in data for s in row["sources"])
+    sources = next(row for row in data if row["key"] == "daily-bars")["sources"]
+    latest = [s for s in sources if s.get("latest")]
+    assert len(latest) == 1 and latest[0]["key"] == "eastmoney" and not latest[0]["last_success"]
+    assert not any("calls" in s for row in container.state.datasets for s in row["sources"])

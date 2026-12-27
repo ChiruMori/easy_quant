@@ -97,7 +97,7 @@ const router = createBrowserRouter([
       { path: "live", element: <LiveListPage /> },
       { path: "live/:instanceId", element: <LiveDetailRoute /> },
       { path: "market", element: <MarketPage /> },
-      { path: "instruments/:symbol", element: <InstrumentDetailPage readOnly /> },
+      { path: "instruments/:symbol", element: <InstrumentDetailPage /> },
       { path: "notifications", element: <NotificationSettingsPage /> },
       {
         path: "admin/data",

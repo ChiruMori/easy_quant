@@ -15,6 +15,7 @@ export function useDatasets() {
   return useQuery({
     queryKey: ["admin", "datasets"],
     queryFn: () => apiRequest<Dataset[]>("/admin/market-data/datasets"),
+    select: (rows) => rows.map((row) => ({ ...row, sources: row.sources ?? [] })),
   })
 }
 
@@ -42,10 +43,8 @@ export function useMarketDataCoverage(params: {
 export const getAcquisition = (id: string) =>
   apiRequest<Acquisition>(`/admin/market-data/acquisitions/${id}`)
 
-export const getInstrument = (symbol: string, readOnly = false) =>
-  apiRequest<Instrument>(
-    `/${readOnly ? "market-data" : "admin/market-data"}/instruments/${encodeURIComponent(symbol)}`,
-  )
+export const getInstrument = (symbol: string) =>
+  apiRequest<Instrument>(`/market-data/instruments/${encodeURIComponent(symbol)}`)
 
 export type FundamentalRecord = Record<string, unknown> & {
   record_key: string
@@ -89,16 +88,15 @@ export const getInstrumentDailyBars = (
   symbol: string,
   startDay?: string,
   endDay?: string,
-  readOnly = false,
   adjustment: "raw" | "qfq" | "hfq" = "raw",
 ) => {
   const query = new URLSearchParams()
-  query.set("history", "all")
+  query.set("history", startDay || endDay ? "all" : "decade")
   query.set("adjustment", adjustment)
   if (startDay) query.set("start_day", startDay)
   if (endDay) query.set("end_day", endDay)
   return apiRequest<DailyBar[]>(
-    `/${readOnly ? "market-data" : "admin/market-data"}/instruments/${encodeURIComponent(symbol)}/daily-bars?${query.toString()}`,
+    `/market-data/instruments/${encodeURIComponent(symbol)}/daily-bars?${query.toString()}`,
   )
 }
 

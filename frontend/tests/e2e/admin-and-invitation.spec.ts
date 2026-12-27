@@ -30,13 +30,8 @@ test("管理员登录、数据管理、任务管理与邀请注册主旅程", as
   await page.setViewportSize({ width: 1600, height: 1000 })
   const instruments = page.getByRole("region", { name: "标的数据", exact: true })
   const sources = page.getByRole("complementary", { name: "数据来源", exact: true })
-  await expect
-    .poll(async () => {
-      const left = await instruments.boundingBox()
-      const right = await sources.boundingBox()
-      return Boolean(left && right && left.x + left.width <= right.x)
-    })
-    .toBeTruthy()
+  await expect(instruments).toHaveCount(0)
+  await expect(sources.getByText("成功率").first()).toBeVisible()
   await page.screenshot({
     path: testInfo.outputPath("data-management-desktop.png"),
     fullPage: true,
@@ -65,9 +60,6 @@ test("管理员登录、数据管理、任务管理与邀请注册主旅程", as
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
     .toBeTruthy()
-  const top = await instruments.boundingBox()
-  const bottom = await sources.boundingBox()
-  expect(top && bottom && top.y + top.height <= bottom.y).toBeTruthy()
   await page.screenshot({ path: testInfo.outputPath("data-management-mobile.png"), fullPage: true })
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.getByRole("button", { name: "数据维护" }).click()

@@ -213,13 +213,14 @@ class InMemoryMarketDataStore:
     def bar_bounds(self) -> dict[str, dict[str, Any]]:
         return self.bar_coverage()
 
-    def closing_prices(self, coverage):
-        return {
-            row["symbol"]: str(row["close"])
-            for row in self.daily_bars.values()
-            if row["symbol"] in coverage
-            and str(row["trading_day"]) == str(coverage[row["symbol"]]["last_day"])
-        }
+    def recent_closes(self, symbols):
+        from heapq import nlargest
+
+        grouped = {key: [] for key in symbols}
+        for row in self.daily_bars.values():
+            if row["symbol"] in grouped:
+                grouped[row["symbol"]].append((str(row["trading_day"]), row["close"]))
+        return {k: [str(x[1]) for x in nlargest(2, v)] for k, v in grouped.items()}
 
     def bar_adjustment(self, symbol: str) -> str | None:
         return _single_bar_adjustment(
@@ -725,17 +726,26 @@ class SqlAlchemyMarketDataStore:
             for symbol, first, last, count in rows
         }
 
-    def closing_prices(self, coverage):
-        from sqlalchemy import tuple_
+    def recent_closes(self, symbols):
+        from sqlalchemy import union_all
 
-        if not coverage:
+        if not symbols:
             return {}
-        bar = self.storage.logical
-        keys = [(s, row["last_day"]) for s, row in coverage.items()]
-        statement = select(bar.symbol, bar.close).where(
-            tuple_(bar.symbol, bar.trading_day).in_(keys)
-        )
-        return {s: str(close) for s, close in self.session.execute(statement)}
+        bar = self.storage.physical
+        queries = [
+            select(bar.symbol, bar.trading_day, bar.close)
+            .where(bar.symbol == symbol)
+            .order_by(bar.trading_day.desc())
+            .limit(2)
+            for symbol in symbols
+        ]
+        combined = union_all(*queries).subquery()
+        result = {key: [] for key in symbols}
+        for key, price in self.session.execute(
+            select(combined.c.symbol, combined.c.close).order_by(combined.c.trading_day.desc())
+        ):
+            result[key].append(str(price))
+        return result
 
     def bar_bounds(self) -> dict[str, dict[str, Any]]:
         # 没有 COUNT 才能利用 MIN/MAX 的 loose index scan 跳到每个标的端点。

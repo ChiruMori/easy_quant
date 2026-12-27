@@ -41,7 +41,7 @@ test("窄视口分页控件不重叠且可跳页", async ({ page }) => {
       },
     }),
   )
-  await page.goto("/admin/data")
+  await page.goto("/admin/data?tab=stocks")
   const controls = [
     page.getByRole("button", { name: "上一页" }),
     page.getByRole("button", { name: "下一页" }),
@@ -92,7 +92,7 @@ test("股票详情可切换日周月 K 线", async ({ page }) => {
   await page.getByLabel("状态依据").fill("交易所停牌公告")
   await page.getByRole("button", { name: "标记停牌" }).click()
   await expect(page.getByText("已停牌")).toBeVisible()
-  await page.goto("/admin/data")
+  await page.goto("/admin/data?tab=stocks")
   await page.getByLabel("名称或代码").fill("000001")
   await page.getByRole("button", { name: "搜索" }).click()
   await expect(page.getByRole("table").getByText("已停牌")).toBeVisible()
@@ -156,7 +156,7 @@ test("批量刷新停复牌状态后更新覆盖，无需拉取日线", async ({
       },
     })
   })
-  await page.goto("/admin/data")
+  await page.goto("/admin/data?tab=stocks")
   await expect(page.getByRole("button", { name: "更新至 2026-10-14" })).toBeVisible()
   await page.getByRole("button", { name: "数据维护" }).click()
   await page.getByRole("menuitem", { name: "刷新停复牌状态" }).click()

@@ -30,6 +30,16 @@ def daily_bars_response(symbol: str):
     normalized = symbol.strip().lower().zfill(6)
     start_day = request.args.get("start_day", type=date.fromisoformat)
     end_day = request.args.get("end_day", type=date.fromisoformat)
+    if request.args.get("history") == "decade" and start_day is None and end_day is None:
+        from zoneinfo import ZoneInfo
+
+        end_day = (
+            get_container().authentication.clock.now().astimezone(ZoneInfo("Asia/Shanghai")).date()
+        )
+        try:
+            start_day = end_day.replace(year=end_day.year - 10)
+        except ValueError:
+            start_day = end_day.replace(year=end_day.year - 10, day=28)
     rows = get_container().market_data.list_bars(start_day, end_day, normalized)
     mode = request.args.get("adjustment", "raw")
     if mode not in {"raw", "qfq", "hfq"}:
@@ -58,7 +68,7 @@ def daily_bars_response(symbol: str):
             )
         except ValueError as error:
             raise ValidationError(str(error)) from error
-    if request.args.get("history") == "all":
+    if request.args.get("history") in ("all", "decade"):
         return success(rows)
     return success(rows[-180:] if start_day is None and end_day is None else rows[-1000:])
 
@@ -183,7 +193,7 @@ def get_fundamental_records(symbol: str, dataset: str):
 def coverage():
     from .admin_market_data import coverage_response
 
-    return coverage_response()
+    return coverage_response(with_prices=True)
 
 
 @blueprint.get("/indices")
@@ -198,10 +208,17 @@ def etfs():
     return catalog_response(ETF_CATALOG)
 
 
+def quote_fields(values):
+    return {
+        "last_close": values[0] if values else None,
+        "previous_close": values[1] if len(values) > 1 else None,
+    }
+
+
 def catalog_response(catalog):
     store = get_container().market_data
     coverage = store.bar_coverage(list(catalog))
-    prices = store.closing_prices(coverage)
+    prices = store.recent_closes(list(coverage))
     return success(
         {
             "items": [
@@ -211,7 +228,7 @@ def catalog_response(catalog):
                     "first_trading_day": str(row.get("first_day") or ""),
                     "last_trading_day": str(row.get("last_day") or ""),
                     "record_count": row.get("count", 0),
-                    "last_close": prices.get(symbol),
+                    **quote_fields(prices.get(symbol, [])),
                 }
                 for symbol, name in catalog.items()
                 for row in [coverage.get(symbol, {})]
@@ -258,7 +275,7 @@ def overview():
         for s in d["sources"]
     )
     snapshot = (
-        container.market_overview.read(container.market_data)
+        container.market_overview.read(container.market_data, container.authentication.clock.now())
         if enabled and container.market_overview
         else {}
     )

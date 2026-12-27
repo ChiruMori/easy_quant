@@ -75,14 +75,14 @@ async function prepare(page: Page) {
     },
     "/live-instances": [live],
     [`/live-instances/${longId}`]: live,
-    "/admin/market-data/instruments/000001": {
+    "/market-data/instruments/000001": {
       symbol: "000001",
       name: "平安银行",
       exchange: "SZSE",
       status: "active",
       listed_on: "1991-04-03",
     },
-    "/admin/market-data/instruments/000001/daily-bars": [],
+    "/market-data/instruments/000001/daily-bars": [],
     "/notifications/subscriptions": [
       { id: "subscription-audit-v1", channel: "ntfy", destination: longId, enabled: true },
     ],

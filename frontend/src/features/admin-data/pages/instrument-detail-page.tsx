@@ -28,12 +28,19 @@ const CandlestickChart = lazy(() =>
   })),
 )
 
-export function InstrumentDetailPage({ readOnly = false }: { readOnly?: boolean }) {
+import { useAuthentication } from "@/app/providers"
+export function InstrumentDetailPage() {
+  const { user } = useAuthentication()
+  const readOnly = user?.role !== "admin"
   const { symbol = "" } = useParams()
   const location = useLocation()
   const from: unknown = location.state?.from
   const returnTo =
-    typeof from === "string" && from.startsWith("/") && !from.startsWith("//") ? from : "/backtests"
+    typeof from === "string" && from.startsWith("/") && !from.startsWith("//")
+      ? from
+      : location.pathname.startsWith("/admin/")
+        ? "/admin/data?tab=stocks"
+        : "/market"
   const isEtf = /^(5|159)/.test(symbol)
   const isIndex = /^(sh|sz)\d{6}$/i.test(symbol)
   const [range, setRange] = useState({ start: "", end: "" })
@@ -47,14 +54,13 @@ export function InstrumentDetailPage({ readOnly = false }: { readOnly?: boolean 
   const queryClient = useQueryClient()
   const instrument = useQuery({
     queryKey: ["instrument", symbol],
-    queryFn: () => getInstrument(symbol, readOnly),
+    queryFn: () => getInstrument(symbol),
   })
   const bars = useQuery({
-    queryKey: ["instrument-bars", symbol, appliedRange, priceBasis, readOnly],
-    queryFn: () =>
-      getInstrumentDailyBars(symbol, appliedRange.start, appliedRange.end, readOnly, priceBasis),
+    queryKey: ["instrument-bars", symbol, appliedRange, priceBasis],
+    queryFn: () => getInstrumentDailyBars(symbol, appliedRange.start, appliedRange.end, priceBasis),
   })
-  const sector = useIndustries(!isIndex && !isEtf && readOnly).data?.[symbol]
+  const sector = useIndustries(!isIndex && !isEtf).data?.[symbol]
   const chartData = useMemo(() => aggregateCandles(bars.data ?? [], period), [bars.data, period])
   if (instrument.isLoading) return <LoadingState label="正在加载股票详情" />
   if (instrument.error)
@@ -88,9 +94,7 @@ export function InstrumentDetailPage({ readOnly = false }: { readOnly?: boolean 
           </p>
         </div>
         <Button variant="outline" asChild>
-          <Link to={readOnly ? returnTo : isIndex ? "/admin/data?tab=indices" : "/admin/data"}>
-            {readOnly ? "返回来源页面" : "返回数据列表"}
-          </Link>
+          <Link to={returnTo}>返回来源页面</Link>
         </Button>
       </div>
       {!readOnly && !isIndex && !isEtf && instrument.data?.status !== "delisted" && (
@@ -115,6 +119,7 @@ export function InstrumentDetailPage({ readOnly = false }: { readOnly?: boolean 
                     setStatusMessage(nextStatus === "suspended" ? "已标记停牌" : "已恢复交易状态")
                     return Promise.all([
                       queryClient.invalidateQueries({ queryKey: ["instrument", symbol] }),
+                      queryClient.invalidateQueries({ queryKey: ["market"] }),
                       queryClient.invalidateQueries({
                         queryKey: ["admin", "market-data", "coverage"],
                       }),
@@ -154,7 +159,7 @@ export function InstrumentDetailPage({ readOnly = false }: { readOnly?: boolean 
         <CardHeader>
           <CardTitle>K 线图</CardTitle>
           <CardDescription>
-            红涨绿跌；支持拖动和滚轮缩放。默认加载全部日线，可通过图例切换 EXPMA12、SAR
+            红涨绿跌；支持拖动和滚轮缩放。默认加载近十年日线，可通过图例切换 EXPMA12、SAR
             和成交量，周/月线由日线聚合。 默认叠加 MA5（5
             {period === "day" ? "日" : period === "week" ? "周" : "月"}收盘均线），从所选区间的第 5
             根 K 线开始绘制；点击图例可隐藏。
@@ -165,11 +170,13 @@ export function InstrumentDetailPage({ readOnly = false }: { readOnly?: boolean 
             value={priceBasis}
             onValueChange={(value) => setAdjustment(value as typeof adjustment)}
           >
-            <TabsList aria-label="价格复权方式">
-              {!isIndex && !isEtf && <TabsTrigger value="qfq">前复权</TabsTrigger>}
-              <TabsTrigger value="raw">不复权</TabsTrigger>
-              {!isIndex && !isEtf && <TabsTrigger value="hfq">后复权</TabsTrigger>}
-            </TabsList>
+            {!isIndex && !isEtf && (
+              <TabsList aria-label="价格复权方式">
+                {<TabsTrigger value="qfq">前复权</TabsTrigger>}
+                <TabsTrigger value="raw">不复权</TabsTrigger>
+                {<TabsTrigger value="hfq">后复权</TabsTrigger>}
+              </TabsList>
+            )}
             <TabsContent value={priceBasis} className="flex flex-col gap-4">
               <p className="text-sm text-muted-foreground" aria-live="polite">
                 {priceBasis === "raw"

@@ -346,7 +346,13 @@ def collect(container, job, enabled_sources):
             }
             if not symbols:
                 raise ValueError("证券清单为空，不能确认批量财务覆盖")
-            response = container.financial_bulk.page(dataset, period, state["page"], symbols)
+            page_ok = False
+            try:
+                response = container.financial_bulk.page(dataset, period, state["page"], symbols)
+                page_ok = True
+            finally:
+                if getattr(container, "source_calls", None):
+                    container.source_calls.record(dataset, "eastmoney", page_ok)
             rows, pages, count = response
             failures = getattr(response, "failures", [])
             if failures:

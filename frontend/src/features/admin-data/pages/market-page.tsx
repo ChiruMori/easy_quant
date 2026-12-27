@@ -6,6 +6,13 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import {
   Table,
   TableBody,
   TableCell,
@@ -26,8 +33,10 @@ function Overview() {
       apiRequest<{
         indices: { symbol: string; name: string; price: number; change: number; time: string }[]
         counts: number[]
+        refresh_after: number
       }>("/market-data/overview"),
-    refetchInterval: 60000,
+    refetchInterval: (query) =>
+      query.state.error ? 60000 : (query.state.data?.refresh_after ?? 60) * 1000,
     retry: false,
   })
   const counts = quotes.data?.counts ?? []
@@ -83,7 +92,11 @@ function Overview() {
                   "$1-$2-$3 $4:$5:$6",
                 ) +
                 " · " +
-                (counts.length ? "当日有效报价 · 每分钟刷新" : "涨跌分布暂不可用")}
+                (counts.length
+                  ? (quotes.data?.refresh_after ?? 0) > 60
+                    ? "收盘行情 · 下个交易日盘前刷新"
+                    : "当日有效报价 · 盘中每分钟刷新"
+                  : "涨跌分布暂不可用")}
         </p>
       </CardContent>
     </Card>
@@ -117,6 +130,8 @@ export function MarketPage() {
         first_trading_day: "",
         last_trading_day: "",
         record_count: null,
+        last_close: null,
+        previous_close: null,
       }))
     : (result.data?.items ?? []).filter((r) => stock || (r.symbol + r.name).includes(search))
   const update = (key: string, value: string) => {
@@ -147,29 +162,54 @@ export function MarketPage() {
               <TabsTrigger value="etfs">ETF</TabsTrigger>
             </TabsList>
           </Tabs>
-          <div className="flex min-w-0 gap-2">
+          <form
+            key={tab + params.toString()}
+            className="grid grid-cols-2 gap-2 sm:flex"
+            onSubmit={(event) => {
+              event.preventDefault()
+              const form = new FormData(event.currentTarget)
+              const status = String(form.get("status") || "all")
+              set({
+                tab,
+                search: String(form.get("search") || "").trim(),
+                ...(status === "all" ? {} : { status }),
+              })
+            }}
+          >
             <Input
+              name="search"
+              className="col-span-2 min-w-0 sm:flex-1"
               aria-label="搜索代码或名称"
               placeholder="搜索代码或名称"
-              value={search}
-              onChange={(e) => update("search", e.target.value)}
+              defaultValue={search}
             />
             {stock && (
-              <select
-                className="rounded-md border bg-background text-sm"
-                aria-label="同步状态"
-                value={params.get("status") ?? ""}
-                onChange={(e) => update("status", e.target.value)}
-              >
-                <option value="">全部状态</option>
-                {["完全同步", "部分同步", "数据不足", "未同步", "已停牌", "已退市", "数据落后"].map(
-                  (v) => (
-                    <option key={v}>{v}</option>
-                  ),
-                )}
-              </select>
+              <Select name="status" defaultValue={params.get("status") || "all"}>
+                <SelectTrigger aria-label="同步状态" className="w-full sm:w-40">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">全部状态</SelectItem>
+                  {[
+                    "完全同步",
+                    "部分同步",
+                    "数据不足",
+                    "未同步",
+                    "已停牌",
+                    "已退市",
+                    "数据落后",
+                  ].map((v) => (
+                    <SelectItem key={v} value={v}>
+                      {v}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             )}
-          </div>
+            <Button type="submit" className={stock ? "" : "col-span-2"}>
+              搜索
+            </Button>
+          </form>
         </>
       )}
       {industries.error && stock && <p role="alert">行业数据暂不可用</p>}
@@ -191,23 +231,25 @@ export function MarketPage() {
                   {stock && <TableHead>申万行业</TableHead>}
                   {!industry && (
                     <>
-                      {stock && <TableHead>同步状态</TableHead>}
-                      <TableHead>首日</TableHead>
                       <TableHead>最近交易日</TableHead>
-                      {!stock && <TableHead>收盘</TableHead>}
-                      <TableHead>日线条数</TableHead>
+                      <TableHead className="text-right">收盘价</TableHead>
+                      <TableHead className="text-right">涨跌幅</TableHead>
                     </>
                   )}
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {rows.map((r) => {
+                  const change =
+                    r.last_close && Number(r.previous_close) > 0
+                      ? (Number(r.last_close) / Number(r.previous_close) - 1) * 100
+                      : null
                   const sector = industries.data?.[r.symbol]
                   return (
                     <TableRow key={r.symbol}>
                       <TableCell>
                         <Link
-                          className="font-medium text-primary hover:underline"
+                          className="font-medium text-blue-600 hover:underline dark:text-blue-400"
                           to={"/instruments/" + r.symbol}
                           state={{ from: "/market?" + params }}
                         >
@@ -217,7 +259,10 @@ export function MarketPage() {
                       {stock && (
                         <TableCell>
                           {sector?.code ? (
-                            <Link to={"/market?industry=" + encodeURIComponent(sector.code)}>
+                            <Link
+                              className="font-medium text-blue-600 hover:underline dark:text-blue-400"
+                              to={"/market?industry=" + encodeURIComponent(sector.code)}
+                            >
                               {sector.name}
                             </Link>
                           ) : (
@@ -227,19 +272,24 @@ export function MarketPage() {
                       )}
                       {!industry && (
                         <>
-                          {stock && (
-                            <TableCell>
-                              {"sync_status" in r ? String(r.sync_status) : "—"}
-                            </TableCell>
-                          )}
-                          <TableCell>{r.first_trading_day || "—"}</TableCell>
                           <TableCell>{r.last_trading_day || "—"}</TableCell>
-                          {!stock && (
-                            <TableCell>
-                              {"last_close" in r && r.last_close ? Number(r.last_close) : "—"}
-                            </TableCell>
-                          )}
-                          <TableCell>{r.record_count}</TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            {r.last_close ? Number(r.last_close) : "—"}
+                          </TableCell>
+                          <TableCell
+                            className="text-right tabular-nums"
+                            style={{
+                              color: change
+                                ? change > 0
+                                  ? "var(--market-up)"
+                                  : "var(--market-down)"
+                                : undefined,
+                            }}
+                          >
+                            {change === null
+                              ? "—"
+                              : (change > 0 ? "+" : "") + change.toFixed(2) + "%"}
+                          </TableCell>
                         </>
                       )}
                     </TableRow>
@@ -252,7 +302,6 @@ export function MarketPage() {
       )}
       {stock && !industry && result.data && (
         <div className="flex items-center justify-end gap-3 text-sm">
-          共 {result.data.total} 条
           <Button disabled={page <= 1} onClick={() => update("page", String(page - 1))}>
             上一页
           </Button>

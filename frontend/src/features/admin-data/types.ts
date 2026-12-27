@@ -2,7 +2,15 @@ export interface Dataset {
   key: string
   name: string
   description: string
-  sources: Array<{ key: string; name: string; enabled: boolean }>
+  sources: Array<{
+    key: string
+    name: string
+    enabled: boolean
+    calls?: number
+    successes?: number
+    latest?: boolean
+    last_success?: boolean
+  }>
 }
 
 export interface Acquisition {
@@ -47,6 +55,8 @@ export interface MarketDataCoverage {
     exchange: string
     listed_on: string | null
     status: "active" | "suspended" | "delisted"
+    last_close?: string | null
+    previous_close?: string | null
     first_trading_day: string | null
     last_trading_day: string | null
     record_count: number
