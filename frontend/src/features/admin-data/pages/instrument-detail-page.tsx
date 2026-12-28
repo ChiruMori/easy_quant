@@ -184,10 +184,10 @@ export function InstrumentDetailPage() {
               <div className="rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm leading-6">
                 {coverage ? (
                   <p>
-                    通达信 GBBQ 价格复权覆盖 {coverage.start} 至 {coverage.end}，共{" "}
-                    {coverage.events} 个价格事件。
+                    平台复权数据覆盖 {coverage.start} 至 {coverage.end}，共 {coverage.events}{" "}
+                    个价格事件。
                     {coverage.issues > 0 &&
-                      `有 ${coverage.issues} 项待核实，涉及这些日期的复权请求会被阻止。`}
+                      `有 ${coverage.issues} 项待核实，暂时无法查看涉及这些日期的复权行情。`}
                   </p>
                 ) : (
                   <p>

@@ -153,6 +153,7 @@ export interface IndexCoverage {
 export const listIndices = (page = 1, search = "", etf = false) =>
   apiRequest<{
     items: IndexCoverage[]
+    page_size?: number
     total?: number
     recommended_end_day: string
     calendar_estimated: boolean

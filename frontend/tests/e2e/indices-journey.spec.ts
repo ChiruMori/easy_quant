@@ -30,6 +30,9 @@ test("指数入口、ETF 只读列表与360px K线旅程", async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
 
   await page.goto("/admin/data?tab=etfs")
+  await page.getByLabel("页码", { exact: true }).fill("2")
+  await page.getByRole("button", { name: "跳转" }).click()
+  await expect(page.getByText(/第 2 \/ .* 页/)).toBeVisible()
   await page.getByLabel("ETF代码或名称").fill("515000")
   await page.getByRole("button", { name: "搜索", exact: true }).click()
   await expect(page.getByRole("link", { name: /515000/ })).toBeVisible()
@@ -46,5 +49,5 @@ test("指数入口、ETF 只读列表与360px K线旅程", async ({ page }) => {
   )
   await page.getByRole("link", { name: /515000/ }).click()
   await expect(page.getByRole("tab", { name: "前复权" })).toHaveAttribute("aria-selected", "true")
-  await expect(page.getByText(/GBBQ 价格复权覆盖/)).toBeVisible()
+  await expect(page.getByText(/平台复权数据覆盖/)).toBeVisible()
 })

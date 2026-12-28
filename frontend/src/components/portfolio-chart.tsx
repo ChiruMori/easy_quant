@@ -1,8 +1,7 @@
 import { Plus, X } from "lucide-react"
-import { memo, useId, useMemo, useRef, useState } from "react"
+import { lazy, memo, Suspense, useId, useMemo, useRef, useState } from "react"
 import {
   Area,
-  Brush,
   CartesianGrid,
   ComposedChart,
   Legend,
@@ -42,6 +41,7 @@ export interface PortfolioTrade {
   price: string
 }
 
+const PortfolioZoom = lazy(() => import("./portfolio-zoom"))
 export function trailingStart(days: string[], months: number) {
   if (!months || !days.length) return 0
   const last = new Date(days[days.length - 1] + "T00:00:00Z")
@@ -332,33 +332,6 @@ export const PortfolioChart = memo(function PortfolioChart({
           </Badge>
         ))}
       </div>
-      {bounded && (
-        <div className="flex flex-wrap items-center gap-1">
-          {[1, 3, 6, 12, 0].map((months) => (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              key={months}
-              aria-pressed={
-                endIndex === allDays.length - 1 && startIndex === trailingStart(allDays, months)
-              }
-              onClick={() =>
-                setWindowRange({
-                  startIndex: trailingStart(allDays, months),
-                  endIndex: allDays.length - 1,
-                  id: resourceId,
-                })
-              }
-            >
-              {months ? months + "个月" : "全部"}
-            </Button>
-          ))}
-          <span className="ml-auto text-xs text-muted-foreground tabular-nums">
-            {days[0]} 至 {days[days.length - 1]}
-          </span>
-        </div>
-      )}
       {markers.length > 0 && (
         <p className="text-xs text-muted-foreground">
           红色 B · 买入 / 蓝色 S · 卖出（{kind === "live" ? "已记录的实际成交" : "模拟成交"}
@@ -515,25 +488,18 @@ export const PortfolioChart = memo(function PortfolioChart({
         </ResponsiveContainer>
       </div>
       {bounded && (
-        <div className="h-10 w-full min-w-0" aria-label="拖动两端选择范围，拖动中间移动窗口">
-          <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart data={allData} margin={{ left: 10, right: 10, top: 0, bottom: 0 }}>
-              <Brush
-                dataKey="day"
-                height={30}
-                travellerWidth={10}
-                fill="var(--muted)"
-                stroke="var(--chart-1)"
-                startIndex={startIndex}
-                endIndex={endIndex}
-                onChange={({ startIndex, endIndex }) => {
-                  if (startIndex !== undefined && endIndex !== undefined)
-                    setWindowRange({ startIndex, endIndex, id: resourceId })
-                }}
-              />
-            </ComposedChart>
-          </ResponsiveContainer>
-        </div>
+        <Suspense fallback={<div className="h-14" />}>
+          <PortfolioZoom
+            key={resourceId}
+            days={allDays}
+            data={allData}
+            start={startIndex}
+            end={endIndex}
+            onRange={(startIndex, endIndex) =>
+              setWindowRange({ id: resourceId, startIndex, endIndex })
+            }
+          />
+        </Suspense>
       )}
     </div>
   )

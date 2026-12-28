@@ -235,11 +235,11 @@ class CorporateActionBook:
             )
             if start < day(publication["start_day"]) or end > through:
                 raise StateConflictError(
-                    "通达信价格调整覆盖不足，请运行盘后更新", {"symbol": symbol}
+                    "平台复权数据未覆盖所选区间，请缩短日期范围或等待盘后更新", {"symbol": symbol}
                 )
             for issue in self.price_problems(symbol, start, end, as_of):
                 raise StateConflictError(
-                    "通达信价格事件尚不能可靠转换", {"symbol": symbol, **issue}
+                    "价格变动尚未核实，暂时无法计算复权价格", {"symbol": symbol, **issue}
                 )
             return
         intervals = sorted(

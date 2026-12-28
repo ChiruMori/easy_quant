@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/table"
 
 import { listIndices } from "../api"
+import { MarketPagination } from "../components/market-pagination"
 export function IndicesPanel({ etf = false }: { etf?: boolean }) {
   const label = etf ? "ETF" : "指数"
   const [page, setPage] = useState(1)
@@ -57,6 +58,7 @@ export function IndicesPanel({ etf = false }: { etf?: boolean }) {
             <TableRow key={row.symbol}>
               <TableCell>
                 <Link
+                  className="font-medium text-blue-600 underline-offset-4 hover:underline dark:text-blue-400"
                   state={{ from: "/admin/data?tab=" + (etf ? "etfs" : "indices") }}
                   to={"/admin/data/instruments/" + row.symbol}
                 >
@@ -70,19 +72,15 @@ export function IndicesPanel({ etf = false }: { etf?: boolean }) {
         </TableBody>
       </Table>
       {!catalog.data.items.length && <p>没有匹配的{label}</p>}
-      {(catalog.data.total ?? 0) > 50 && (
-        <div className="flex items-center justify-end gap-3">
-          <Button disabled={page === 1} onClick={() => setPage(page - 1)}>
-            上一页
-          </Button>
-          {page}
-          <Button
-            disabled={page * 50 >= (catalog.data.total ?? 0)}
-            onClick={() => setPage(page + 1)}
-          >
-            下一页
-          </Button>
-        </div>
+      {!!catalog.data.total && (
+        <MarketPagination
+          key={page}
+          page={page}
+          pageSize={catalog.data.page_size ?? 50}
+          total={catalog.data.total}
+          busy={catalog.isFetching}
+          onPage={(target) => setPage(target)}
+        />
       )}
     </div>
   )
