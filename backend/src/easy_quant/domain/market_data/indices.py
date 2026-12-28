@@ -1,5 +1,7 @@
 """指数与股票使用独立代码空间；指数仅用于分析，不能交易。"""
 
+from .tdx_catalog import EXTRA
+
 ETF_CATALOG = {
     "510300": "沪深300ETF",
     "510050": "上证50ETF",
@@ -33,8 +35,13 @@ INDEX_CATALOG = {
 }
 
 
+PRIMARY_INDICES = tuple(INDEX_CATALOG)
+INDEX_CATALOG.update({s: name for s, name in EXTRA.items() if len(s) == 8})
+ETF_CATALOG.update({s: name for s, name in EXTRA.items() if len(s) == 6})
+
+
 def is_index(symbol: str) -> bool:
-    return len(symbol) == 8 and symbol[:2].lower() in {"sh", "sz"} and symbol[2:].isdigit()
+    return len(symbol) == 8 and symbol[:2].lower() in {"sh", "sz", "bj"} and symbol[2:].isdigit()
 
 
 def benchmark_symbol(symbol: str) -> str:
@@ -51,7 +58,11 @@ def index_instruments() -> list[dict[str, object]]:
         {
             "symbol": symbol,
             "name": name,
-            "exchange": "上海证券交易所" if symbol.startswith("sh") else "深圳证券交易所",
+            "exchange": "上海证券交易所"
+            if symbol.startswith("sh")
+            else "北京证券交易所"
+            if symbol.startswith("bj")
+            else "深圳证券交易所",
             "status": "active",
         }
         for symbol, name in INDEX_CATALOG.items()

@@ -21,7 +21,7 @@ from easy_quant.api.schemas.market_data import (
 )
 from easy_quant.application.services.audit_runtime import record_audit
 from easy_quant.domain.market_data.calendar import TradingCalendar
-from easy_quant.domain.market_data.indices import INDEX_CATALOG, index_instruments, is_index
+from easy_quant.domain.market_data.indices import index_instruments, is_index
 from easy_quant.domain.scheduling.entities import Job
 from easy_quant.domain.shared.errors import ValidationError
 from easy_quant.infrastructure.core import UuidGenerator
@@ -523,9 +523,17 @@ def list_indices():
         now=container.authentication.clock.now(),
         close_time=time.fromisoformat(container.settings.daily_data_publish_time),
     ).recommended_end_day
-    coverage = container.market_data.bar_coverage(list(INDEX_CATALOG))
+    search = request.args.get("search", "").strip().casefold()
+    page = max(1, request.args.get("page", 1, type=int) or 1)
+    matches = [
+        row for row in index_instruments() if search in f"{row['symbol']} {row['name']}".casefold()
+    ]
+    subset = matches[(page - 1) * 50 : page * 50]
+    coverage = (
+        container.market_data.bar_coverage([str(row["symbol"]) for row in subset]) if subset else {}
+    )
     items = []
-    for instrument in index_instruments():
+    for instrument in subset:
         summary = coverage.get(str(instrument["symbol"]), {})
         first, last = summary.get("first_day"), summary.get("last_day")
         items.append(
@@ -546,6 +554,9 @@ def list_indices():
     return success(
         {
             "items": items,
+            "total": len(matches),
+            "page_size": 50,
+            "page": page,
             "recommended_end_day": target.isoformat(),
             "calendar_estimated": calendar.is_estimated(target),
         }

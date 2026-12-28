@@ -12,7 +12,7 @@ from easy_quant.application.ports.storage_errors import StorageFailure
 from easy_quant.application.services.acquisition import AcquisitionFailed, _safe_source_error
 from easy_quant.application.services.tdx_incremental import DailyDownloadError
 from easy_quant.domain.market_data.calendar import TradingCalendar
-from easy_quant.domain.market_data.indices import INDEX_CATALOG
+from easy_quant.domain.market_data.indices import PRIMARY_INDICES
 from easy_quant.domain.scheduling.entities import Job
 from easy_quant.domain.shared.errors import ValidationError
 from easy_quant.infrastructure.persistence.recovery import log_database_error, storage_failure
@@ -209,7 +209,7 @@ def register_market_data_handlers(
                 close_time=time(15, 0),
             ).recommended_end_day
         )
-        symbols = job.payload.get("symbols", list(INDEX_CATALOG))
+        symbols = job.payload.get("symbols", list(PRIMARY_INDICES))
         coverage = container.market_data.bar_coverage(symbols)
         count = 0
         failures = []

@@ -11,6 +11,7 @@ def calculate_metrics(
 ) -> dict[str, Decimal | int | None]:
     if len(equities) < 2 or equities[0] == 0:
         return {
+            **relative_metrics(equities),
             "cumulative_return": Decimal(0),
             "annualized_return": Decimal(0),
             "max_drawdown": Decimal(0),
@@ -37,6 +38,7 @@ def calculate_metrics(
     volatility = Decimal(str(float(variance) ** 0.5)) * Decimal(str(252**0.5))
     adjusted = annualized / volatility if volatility else None
     return {
+        **relative_metrics(equities),
         "cumulative_return": cumulative,
         "annualized_return": annualized,
         "max_drawdown": drawdown,
@@ -45,4 +47,26 @@ def calculate_metrics(
         "turnover": turnover,
         "trade_count": trade_count,
         "benchmark_return": benchmark_return,
+    }
+
+
+def relative_metrics(equities: list[Decimal], benchmarks: list[Decimal] | None = None):
+    returns = [b / a - 1 for a, b in zip(equities, equities[1:], strict=False) if a > 0]
+    sharpe = win = None
+    if returns:
+        mean = sum(returns, Decimal(0)) / len(returns)
+        variance = sum(((x - mean) ** 2 for x in returns), Decimal(0)) / len(returns)
+        if variance:
+            sharpe = mean * (Decimal(252) / variance).sqrt()
+        win = Decimal(sum(x > 0 for x in returns)) / len(returns)
+    excess = []
+    if benchmarks and len(benchmarks) == len(equities) and benchmarks[0] and equities[0]:
+        excess = [
+            a / equities[0] - b / benchmarks[0] for a, b in zip(equities, benchmarks, strict=True)
+        ]
+    return {
+        "excess_return": excess[-1] if excess else None,
+        "max_excess_return": max(excess, default=None),
+        "sharpe_ratio": sharpe,
+        "win_rate": win,
     }

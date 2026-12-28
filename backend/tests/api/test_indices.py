@@ -181,3 +181,12 @@ def test_failed_index_source_keeps_coverage_empty_and_can_be_retried():
     assert retry_job
     registry.get(retry_job.job_type)(retry_job)
     assert len(container.market_data.list_bars(symbol="sh000300")) == 1
+
+
+def test_expanded_index_search_and_pagination():
+    _, client, _ = setup()
+    url = "/api/v1/admin/market-data/indices"
+    page = client.get(url + "?page=2").get_json()["data"]
+    assert page["total"] > 2000 and len(page["items"]) == 50
+    result = client.get(url + "?search=880006").get_json()["data"]
+    assert result["items"][0]["symbol"] == "sh880006"

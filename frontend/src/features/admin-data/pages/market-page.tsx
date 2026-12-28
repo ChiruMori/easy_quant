@@ -116,7 +116,7 @@ export function MarketPage() {
     instrument_type: "stock",
     status: params.get("status") ?? "",
   })
-  const path = stock ? "coverage?" + query : tab
+  const path = (stock ? "coverage" : tab) + "?" + query
   const result = useQuery({
     queryKey: ["market", path],
     queryFn: () => apiRequest<MarketDataCoverage>("/market-data/" + path),
@@ -133,7 +133,7 @@ export function MarketPage() {
         last_close: null,
         previous_close: null,
       }))
-    : (result.data?.items ?? []).filter((r) => stock || (r.symbol + r.name).includes(search))
+    : (result.data?.items ?? [])
   const update = (key: string, value: string) => {
     const next = new URLSearchParams(params)
     next.set(key, value)
@@ -278,6 +278,11 @@ export function MarketPage() {
                           </TableCell>
                           <TableCell
                             className="text-right tabular-nums"
+                            title={
+                              change === null
+                                ? undefined
+                                : `收盘 ${Number(r.last_close)}，前收 ${Number(r.previous_close)}。涨跌幅按前一交易收盘价计算`
+                            }
                             style={{
                               color: change
                                 ? change > 0
@@ -288,7 +293,9 @@ export function MarketPage() {
                           >
                             {change === null
                               ? "—"
-                              : (change > 0 ? "+" : "") + change.toFixed(2) + "%"}
+                              : (change > 0 ? "+" : "") +
+                                change.toFixed(change !== 0 && Math.abs(change) < 0.005 ? 5 : 2) +
+                                "%"}
                           </TableCell>
                         </>
                       )}
@@ -300,7 +307,7 @@ export function MarketPage() {
           </CardContent>
         </Card>
       )}
-      {stock && !industry && result.data && (
+      {!industry && result.data && (
         <div className="flex items-center justify-end gap-3 text-sm">
           <Button disabled={page <= 1} onClick={() => update("page", String(page - 1))}>
             上一页

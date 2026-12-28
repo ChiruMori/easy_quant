@@ -21,6 +21,7 @@ from easy_quant.application.services.tdx_incremental import (
     DailyDownloadError,
     HolidayCalendar,
 )
+from easy_quant.domain.market_data.tdx_catalog import EXTRA
 from easy_quant.infrastructure.data_sources.request_budget import before_data_request
 from easy_quant.infrastructure.imports.tdx import RECORD, daily_symbol, parse_day, price_scale
 
@@ -60,7 +61,10 @@ def parse_daily(payload: bytes, day: date) -> DailyArchive:
                     symbol = raw_code.decode("ascii").rstrip("\x00 ")
                 except UnicodeDecodeError:
                     raise ValueError("COD 股票代码不是 ASCII") from None
-                if daily_symbol(f"{market}{symbol}.day") is None:
+                index_code = market + symbol
+                if index_code in EXTRA:
+                    symbol = index_code
+                elif daily_symbol(f"{market}{symbol}.day") is None:
                     continue
                 if symbol in seen:
                     raise ValueError("增量包存在重复 A 股代码")
@@ -74,7 +78,13 @@ def parse_daily(payload: bytes, day: date) -> DailyArchive:
                 amount = struct.unpack_from("<d", md1, position + 72)[0]
                 if not all(math.isfinite(value) and value >= 0 for value in (*prices, amount)):
                     raise ValueError("MD1 存在非有限或负数行情")
-                if volume == 0 and amount == 0:
+                if len(symbol) == 8 and (
+                    min(prices) <= 0
+                    or prices[1] < max(prices[0], prices[3])
+                    or prices[2] > min(prices[0], prices[3])
+                ):
+                    continue
+                if volume == 0 and amount == 0 and len(symbol) != 8:
                     suspended += 1
                     continue
                 if any(value <= 0 for value in prices):

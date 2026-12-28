@@ -41,8 +41,8 @@ export function InstrumentDetailPage() {
       : location.pathname.startsWith("/admin/")
         ? "/admin/data?tab=stocks"
         : "/market"
-  const isEtf = /^(5|159)/.test(symbol)
-  const isIndex = /^(sh|sz)\d{6}$/i.test(symbol)
+  const isEtf = /^(5|15[89])/.test(symbol)
+  const isIndex = /^(sh|sz|bj)\d{6}$/i.test(symbol)
   const [range, setRange] = useState({ start: "", end: "" })
   const [appliedRange, setAppliedRange] = useState(range)
   const [period, setPeriod] = useState<CandlePeriod>("day")
@@ -159,8 +159,9 @@ export function InstrumentDetailPage() {
         <CardHeader>
           <CardTitle>K 线图</CardTitle>
           <CardDescription>
-            红涨绿跌；支持拖动和滚轮缩放。默认加载近十年日线，可通过图例切换 EXPMA12、SAR
-            和成交量，周/月线由日线聚合。 默认叠加 MA5（5
+            红涨绿跌；支持拖动和滚轮缩放。默认加载近十年日线，可通过图例切换
+            EXPMA12、SAR、BOLL（20，2）、BBI（3、6、12、24） 和成交量，周/月线由日线聚合。 默认叠加
+            MA5（5
             {period === "day" ? "日" : period === "week" ? "周" : "月"}收盘均线），从所选区间的第 5
             根 K 线开始绘制；点击图例可隐藏。
           </CardDescription>

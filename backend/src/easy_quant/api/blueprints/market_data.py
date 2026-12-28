@@ -21,6 +21,8 @@ def instrument_response(symbol: str):
             "name": (INDEX_CATALOG | ETF_CATALOG)[normalized],
             "exchange": "上海证券交易所"
             if normalized.startswith(("sh", "5"))
+            else "北京证券交易所"
+            if normalized.startswith("bj")
             else "深圳证券交易所",
         }
     return success(instrument, status=200 if instrument is not None else 404)
@@ -217,10 +219,17 @@ def quote_fields(values):
 
 def catalog_response(catalog):
     store = get_container().market_data
-    coverage = store.bar_coverage(list(catalog))
+    search = request.args.get("search", "").strip().casefold()
+    matches = [s for s, name in catalog.items() if search in (s + name).casefold()]
+    page = max(1, request.args.get("page", 1, type=int) or 1)
+    keys = matches[(page - 1) * 50 : page * 50]
+    coverage = store.bar_coverage(keys) if keys else {}
     prices = store.recent_closes(list(coverage))
     return success(
         {
+            "total": len(matches),
+            "page_size": 50,
+            "page": page,
             "items": [
                 {
                     "symbol": symbol,
@@ -230,9 +239,10 @@ def catalog_response(catalog):
                     "record_count": row.get("count", 0),
                     **quote_fields(prices.get(symbol, [])),
                 }
-                for symbol, name in catalog.items()
+                for symbol in keys
+                for name in [catalog[symbol]]
                 for row in [coverage.get(symbol, {})]
-            ]
+            ],
         }
     )
 

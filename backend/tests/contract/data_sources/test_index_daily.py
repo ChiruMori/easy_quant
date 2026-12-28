@@ -15,7 +15,7 @@ from easy_quant.application.services.market_data_sync import (
     validate_daily_response,
 )
 from easy_quant.domain.market_data.entities import RawEnvelope, SemanticRequest
-from easy_quant.domain.market_data.indices import INDEX_CATALOG
+from easy_quant.domain.market_data.indices import PRIMARY_INDICES
 from easy_quant.infrastructure.data_sources.akshare.daily import AkShareDailySource
 from easy_quant.infrastructure.data_sources.tencent.adapters import TencentDailySource
 from tests.application.test_acquisition_service import MemoryCache, Source
@@ -49,7 +49,7 @@ def valid_rows():
     ]
 
 
-@pytest.mark.parametrize("symbol", list(INDEX_CATALOG))
+@pytest.mark.parametrize("symbol", list(PRIMARY_INDICES))
 def test_tencent_indices_bypass_stock_listing_probe_and_accept_variable_fields(symbol):
     seen = []
 
@@ -75,7 +75,7 @@ def test_tencent_indices_bypass_stock_listing_probe_and_accept_variable_fields(s
     assert len(json.loads(payload)) == 1 and len(seen) == 1
 
 
-@pytest.mark.parametrize("symbol", list(INDEX_CATALOG))
+@pytest.mark.parametrize("symbol", list(PRIMARY_INDICES))
 def test_sina_indices_use_bounded_client_and_fixed_decoder(symbol):
     def reply(http_request):
         assert symbol in http_request.url.path

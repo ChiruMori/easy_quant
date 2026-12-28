@@ -171,6 +171,7 @@ class SqlResourceLifecycleStore:
                             BacktestRunModel.owner_id,
                             BacktestRunModel.strategy_version_id,
                             BacktestRunModel.snapshot_id,
+                            BacktestRunModel.name,
                         )
                     )
                     .with_for_update()
@@ -208,6 +209,7 @@ class SqlResourceLifecycleStore:
                         "id": row.id,
                         "owner_id": row.owner_id,
                         "strategy_version_id": row.strategy_version_id,
+                        "name": row.name,
                     }
                     for row in run_rows
                 },
