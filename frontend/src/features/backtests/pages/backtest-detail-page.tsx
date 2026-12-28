@@ -4,6 +4,7 @@ import { useState } from "react"
 import { EmptyState } from "@/components/app-shell"
 import { DeleteResourceButton } from "@/components/delete-resource-button"
 import { InstrumentLink } from "@/components/instrument-link"
+import { MarketBasisNote } from "@/components/market-basis-note"
 import { MetricCard } from "@/components/metric-card"
 import { PageHeader } from "@/components/page-header"
 import { PortfolioChart, type PortfolioSeries } from "@/components/portfolio-chart"
@@ -82,6 +83,7 @@ export function BacktestDetailPage({ run }: { run: Backtest }) {
           </>
         }
       />
+      <MarketBasisNote />
       <StrategyPreview strategy={run.strategy} versionId={run.strategy_version_id} />
       {configureLive && (
         <StartLivePage

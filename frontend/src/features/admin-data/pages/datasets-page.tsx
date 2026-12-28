@@ -1,5 +1,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { CalendarClock, ChevronDown, Database, FileUp, RefreshCw } from "lucide-react"
+import {
+  CalendarClock,
+  ChartCandlestick,
+  ChevronDown,
+  Database,
+  FileUp,
+  RefreshCw,
+} from "lucide-react"
 import { useEffect, useState } from "react"
 import { Link, useSearchParams } from "react-router-dom"
 
@@ -51,7 +58,9 @@ import { IndicesPanel } from "./indices-page"
 
 export function MaintenancePage() {
   const [searchParams, setSearchParams] = useSearchParams()
-  const tab = searchParams.get("tab") === "indices" ? "indices" : "stocks"
+  const tab = ["indices", "etfs"].includes(searchParams.get("tab") ?? "")
+    ? searchParams.get("tab")!
+    : "stocks"
 
   const queryClient = useQueryClient()
   const [page, setPage] = useState(1)
@@ -196,7 +205,7 @@ export function MaintenancePage() {
             value={tab}
             onValueChange={(value) => {
               const next = new URLSearchParams(searchParams)
-              if (value === "indices") next.set("tab", "indices")
+              if (value === "indices" || value === "etfs") next.set("tab", value)
               else next.set("tab", "stocks")
               setSearchParams(next, { replace: true })
             }}
@@ -204,6 +213,7 @@ export function MaintenancePage() {
             <TabsList aria-label="标的类型">
               <TabsTrigger value="stocks">股票</TabsTrigger>
               <TabsTrigger value="indices">指数</TabsTrigger>
+              <TabsTrigger value="etfs">ETF</TabsTrigger>
             </TabsList>
             <TabsContent value="stocks">
               <Card>
@@ -467,6 +477,9 @@ export function MaintenancePage() {
             <TabsContent value="indices">
               <IndicesPanel />
             </TabsContent>
+            <TabsContent value="etfs">
+              <IndicesPanel etf />
+            </TabsContent>
           </Tabs>
         </section>
       </div>
@@ -475,7 +488,7 @@ export function MaintenancePage() {
 }
 export function DatasetsPage() {
   const [params] = useSearchParams()
-  return ["stocks", "indices"].includes(params.get("tab") ?? "") ? (
+  return ["stocks", "indices", "etfs"].includes(params.get("tab") ?? "") ? (
     <MaintenancePage />
   ) : (
     <SourcesPage />
@@ -516,7 +529,10 @@ function SourcesPage() {
                   </Link>
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild>
-                  <Link to="/admin/data?tab=stocks">行情维护</Link>
+                  <Link to="/admin/data?tab=stocks">
+                    <ChartCandlestick />
+                    行情维护
+                  </Link>
                 </DropdownMenuItem>
               </DropdownMenuGroup>
               <DropdownMenuSeparator />

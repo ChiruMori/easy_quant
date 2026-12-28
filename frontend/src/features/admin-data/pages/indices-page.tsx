@@ -14,14 +14,15 @@ import {
 } from "@/components/ui/table"
 
 import { listIndices } from "../api"
-export function IndicesPanel() {
+export function IndicesPanel({ etf = false }: { etf?: boolean }) {
+  const label = etf ? "ETF" : "指数"
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState("")
   const catalog = useQuery({
-    queryKey: ["admin", "indices", page, search],
-    queryFn: () => listIndices(page, search),
+    queryKey: ["admin", "indices", etf, page, search],
+    queryFn: () => listIndices(page, search, etf),
   })
-  if (catalog.error) return <p role="alert">指数目录加载失败</p>
+  if (catalog.error) return <p role="alert">{label}目录加载失败</p>
   if (!catalog.data) return <p>正在读取…</p>
   return (
     <div className="space-y-3">
@@ -36,8 +37,8 @@ export function IndicesPanel() {
         >
           <Input
             name="keyword"
-            aria-label="指数代码或名称"
-            placeholder="指数代码或名称"
+            aria-label={label + "代码或名称"}
+            placeholder={label + "代码或名称"}
             defaultValue={search}
           />
           <Button type="submit">搜索</Button>
@@ -46,7 +47,7 @@ export function IndicesPanel() {
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>指数</TableHead>
+            <TableHead>{label}</TableHead>
             <TableHead>最新交易日</TableHead>
             <TableHead>自动同步状态</TableHead>
           </TableRow>
@@ -55,7 +56,10 @@ export function IndicesPanel() {
           {catalog.data.items.map((row) => (
             <TableRow key={row.symbol}>
               <TableCell>
-                <Link to={"/admin/data/instruments/" + row.symbol}>
+                <Link
+                  state={{ from: "/admin/data?tab=" + (etf ? "etfs" : "indices") }}
+                  to={"/admin/data/instruments/" + row.symbol}
+                >
                   {row.symbol} {row.name}
                 </Link>
               </TableCell>
@@ -65,7 +69,7 @@ export function IndicesPanel() {
           ))}
         </TableBody>
       </Table>
-      {!catalog.data.items.length && <p>没有匹配的指数</p>}
+      {!catalog.data.items.length && <p>没有匹配的{label}</p>}
       {(catalog.data.total ?? 0) > 50 && (
         <div className="flex items-center justify-end gap-3">
           <Button disabled={page === 1} onClick={() => setPage(page - 1)}>

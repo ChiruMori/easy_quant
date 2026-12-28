@@ -190,3 +190,16 @@ def test_expanded_index_search_and_pagination():
     assert page["total"] > 2000 and len(page["items"]) == 50
     result = client.get(url + "?search=880006").get_json()["data"]
     assert result["items"][0]["symbol"] == "sh880006"
+
+
+def test_public_search_hides_counts_and_admin_can_maintain_etfs():
+    _, client, _ = setup()
+    for path in ["indices", "etfs", "coverage"]:
+        data = client.get("/api/v1/market-data/" + path + "?page=2&page_size=100").get_json()[
+            "data"
+        ]
+        assert set(data) == {"items"} and len(data["items"]) <= 20
+    rows = client.get(
+        "/api/v1/admin/market-data/indices?instrument_type=etf&search=515000"
+    ).get_json()["data"]["items"]
+    assert rows[0]["symbol"] == "515000"

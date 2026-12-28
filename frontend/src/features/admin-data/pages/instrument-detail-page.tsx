@@ -47,7 +47,7 @@ export function InstrumentDetailPage() {
   const [appliedRange, setAppliedRange] = useState(range)
   const [period, setPeriod] = useState<CandlePeriod>("day")
   const [adjustment, setAdjustment] = useState<"raw" | "qfq" | "hfq">("qfq")
-  const priceBasis = isIndex || isEtf ? "raw" : adjustment
+
   const [statusReason, setStatusReason] = useState("")
   const [statusMessage, setStatusMessage] = useState("")
   const [statusSaving, setStatusSaving] = useState(false)
@@ -56,7 +56,11 @@ export function InstrumentDetailPage() {
     queryKey: ["instrument", symbol],
     queryFn: () => getInstrument(symbol),
   })
+  const coverage = instrument.data?.price_coverage
+  const adjustable = !isIndex && (!isEtf || Boolean(coverage))
+  const priceBasis = adjustable ? adjustment : "raw"
   const bars = useQuery({
+    enabled: !isEtf || !!instrument.data,
     queryKey: ["instrument-bars", symbol, appliedRange, priceBasis],
     queryFn: () => getInstrumentDailyBars(symbol, appliedRange.start, appliedRange.end, priceBasis),
   })
@@ -171,7 +175,31 @@ export function InstrumentDetailPage() {
             value={priceBasis}
             onValueChange={(value) => setAdjustment(value as typeof adjustment)}
           >
-            {!isIndex && !isEtf && (
+            {isIndex && (
+              <p className="text-sm text-muted-foreground">
+                指数按数据源原始点位展示，不适用基金份额复权。价格指数与全收益指数的分红处理不同，对比时请核对指数口径。
+              </p>
+            )}
+            {isEtf && (
+              <div className="rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm leading-6">
+                {coverage ? (
+                  <p>
+                    通达信 GBBQ 价格复权覆盖 {coverage.start} 至 {coverage.end}，共{" "}
+                    {coverage.events} 个价格事件。
+                    {coverage.issues > 0 &&
+                      `有 ${coverage.issues} 项待核实，涉及这些日期的复权请求会被阻止。`}
+                  </p>
+                ) : (
+                  <p>
+                    暂无可核验的复权资料，仅显示原价。拆分或分红可能导致价格跳变，请勿直接据此判断亏损。
+                  </p>
+                )}
+                <p>
+                  复权价格仅用于研究。份额拆分、分红到账等实际权益需要另行确认，持仓缺少权益资料时会停止相关处理。
+                </p>
+              </div>
+            )}
+            {adjustable && (
               <TabsList aria-label="价格复权方式">
                 {<TabsTrigger value="qfq">前复权</TabsTrigger>}
                 <TabsTrigger value="raw">不复权</TabsTrigger>

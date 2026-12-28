@@ -106,12 +106,10 @@ export function MarketPage() {
   const [params, set] = useSearchParams()
   const tab = ["indices", "etfs"].includes(params.get("tab") ?? "") ? params.get("tab")! : "stocks"
   const stock = tab === "stocks",
-    search = params.get("search") ?? "",
-    page = Number(params.get("page")) || 1
+    search = params.get("search") ?? ""
   const industry = params.get("industry")
   const industries = useIndustries(stock || !!industry)
   const query = new URLSearchParams({
-    page: String(page),
     search,
     instrument_type: "stock",
     status: params.get("status") ?? "",
@@ -134,12 +132,6 @@ export function MarketPage() {
         previous_close: null,
       }))
     : (result.data?.items ?? [])
-  const update = (key: string, value: string) => {
-    const next = new URLSearchParams(params)
-    next.set(key, value)
-    if (key !== "page") next.delete("page")
-    set(next, { replace: true })
-  }
   return (
     <div className="flex min-w-0 flex-col gap-5">
       <PageHeader
@@ -147,7 +139,7 @@ export function MarketPage() {
         description={
           industry
             ? "申万一级行业 · 当前可见的成分证券"
-            : "查看市场涨跌分布，按代码或名称查找历史行情。"
+            : "显示前 20 项，输入完整代码或名称可缩小范围。"
         }
       />
       {industry ? (
@@ -306,20 +298,6 @@ export function MarketPage() {
             </Table>
           </CardContent>
         </Card>
-      )}
-      {!industry && result.data && (
-        <div className="flex items-center justify-end gap-3 text-sm">
-          <Button disabled={page <= 1} onClick={() => update("page", String(page - 1))}>
-            上一页
-          </Button>
-          {page}
-          <Button
-            disabled={page * result.data.page_size >= result.data.total}
-            onClick={() => update("page", String(page + 1))}
-          >
-            下一页
-          </Button>
-        </div>
       )}
     </div>
   )
