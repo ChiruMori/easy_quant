@@ -71,6 +71,7 @@ export interface MarketDataCoverage {
 }
 
 export interface Instrument {
+  price_coverage?: { start: string; end: string; issues: number; events: number } | null
   symbol: string
   name: string
   exchange: string

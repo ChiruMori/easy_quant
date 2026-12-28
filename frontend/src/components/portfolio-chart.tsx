@@ -1,5 +1,5 @@
 import { Plus, X } from "lucide-react"
-import { memo, useId, useMemo, useRef, useState } from "react"
+import { lazy, memo, Suspense, useId, useMemo, useRef, useState } from "react"
 import {
   Area,
   CartesianGrid,
@@ -41,7 +41,23 @@ export interface PortfolioTrade {
   price: string
 }
 
-export function groupTradeMarkers(trades: PortfolioTrade[], points: PortfolioSeries["points"]) {
+const PortfolioZoom = lazy(() => import("./portfolio-zoom"))
+export function trailingStart(days: string[], months: number) {
+  if (!months || !days.length) return 0
+  const last = new Date(days[days.length - 1] + "T00:00:00Z")
+  const monthEnd = new Date(Date.UTC(last.getUTCFullYear(), last.getUTCMonth() - months + 1, 0))
+  monthEnd.setUTCDate(Math.min(last.getUTCDate(), monthEnd.getUTCDate()))
+  const cutoff = monthEnd.toISOString().slice(0, 10)
+  return Math.max(
+    0,
+    days.findIndex((day) => day >= cutoff),
+  )
+}
+export function groupTradeMarkers(
+  trades: PortfolioTrade[],
+  points: PortfolioSeries["points"],
+  merge = true,
+) {
   const days = new Set(
     points
       .filter((point) => point.amount !== null || point.return_rate !== null)
@@ -50,8 +66,9 @@ export function groupTradeMarkers(trades: PortfolioTrade[], points: PortfolioSer
   const groups = new Map<string, { day: string; action: string; trades: PortfolioTrade[] }>()
   for (const trade of trades) {
     if (!days.has(trade.day) || !["buy", "sell"].includes(trade.action)) continue
-    const key = `${trade.day}:${trade.action}`
+    const key = merge ? trade.day : `${trade.day}:${trade.action}`
     const group = groups.get(key) ?? { day: trade.day, action: trade.action, trades: [] }
+    if (group.action !== trade.action) group.action = "mixed"
     group.trades.push(trade)
     groups.set(key, group)
   }
@@ -88,7 +105,11 @@ export const PortfolioChart = memo(function PortfolioChart({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const sending = useRef(false)
-  const { curves, days, data } = useMemo(() => {
+  const {
+    curves,
+    days: allDays,
+    data: allData,
+  } = useMemo(() => {
     const curves = [...series, ...extra]
     const days = [
       ...new Set(curves.flatMap((item) => item.points.map((point) => point.day))),
@@ -110,9 +131,28 @@ export const PortfolioChart = memo(function PortfolioChart({
     )
     return { curves, days, data }
   }, [series, extra, unit])
+  const [windowRange, setWindowRange] = useState<{
+    startIndex: number
+    endIndex: number
+    id: string
+  } | null>(null)
+  const bounded = kind === "backtest" && allDays.length > 2
+  const endIndex =
+    bounded && windowRange?.id === resourceId
+      ? Math.min(allDays.length - 1, windowRange.endIndex)
+      : allDays.length - 1
+  const startIndex = bounded
+    ? Math.min(
+        endIndex,
+        windowRange?.id === resourceId ? windowRange.startIndex : trailingStart(allDays, 3),
+      )
+    : 0
+  const days = allDays.slice(startIndex, endIndex + 1)
+  const data = allData.slice(startIndex, endIndex + 1)
+  const visible = new Map(data.map((point) => [point.day, point.line0]))
   const markers = useMemo(
-    () => groupTradeMarkers(trades, series[0]?.points ?? []),
-    [trades, series],
+    () => groupTradeMarkers(trades, series[0]?.points ?? [], kind === "backtest"),
+    [trades, series, kind],
   )
   const pairedDays = useMemo(() => {
     const buys = new Set(
@@ -295,7 +335,7 @@ export const PortfolioChart = memo(function PortfolioChart({
       {markers.length > 0 && (
         <p className="text-xs text-muted-foreground">
           红色 B · 买入 / 蓝色 S · 卖出（{kind === "live" ? "已记录的实际成交" : "模拟成交"}
-          ；同日同方向合并，悬停或聚焦查看）
+          {kind === "backtest" ? "，同日买卖合并为橙色 T" : "，同日同方向合并"}，悬停或聚焦查看）
         </p>
       )}
       <div
@@ -376,11 +416,13 @@ export const PortfolioChart = memo(function PortfolioChart({
               ),
             )}
             {markers.map((marker) => {
-              const value = data.find((point) => point.day === marker.day)?.line0
+              const value = visible.get(marker.day)
               if (typeof value !== "number" || !Number.isFinite(value)) return null
               const buy = marker.action === "buy"
               const paired = pairedDays.has(marker.day)
-              const label = `${marker.day} ${buy ? "买入 B" : "卖出 S"}，${marker.trades.length} 笔${kind === "live" ? "实际" : "模拟"}成交`
+              const mixed = marker.action === "mixed"
+              const color = mixed ? "#f97316" : buy ? "#ef4444" : "#3b82f6"
+              const label = `${marker.day} ${mixed ? "同日买卖 T" : buy ? "买入 B" : "卖出 S"}，${marker.trades.length} 笔${kind === "live" ? "实际" : "模拟"}成交`
               return (
                 <ReferenceDot
                   key={`${marker.day}:${marker.action}`}
@@ -401,7 +443,7 @@ export const PortfolioChart = memo(function PortfolioChart({
                           {paired ? (
                             <path
                               d={`M ${cx} ${(cy ?? 0) - 4} A 4 4 0 0 ${buy ? 0 : 1} ${cx} ${(cy ?? 0) + 4} Z`}
-                              fill={buy ? "#ef4444" : "#3b82f6"}
+                              fill={color}
                               stroke="var(--background)"
                               strokeWidth={1}
                             />
@@ -410,7 +452,7 @@ export const PortfolioChart = memo(function PortfolioChart({
                               cx={cx}
                               cy={cy}
                               r={4}
-                              fill={buy ? "#ef4444" : "#3b82f6"}
+                              fill={color}
                               stroke="var(--background)"
                               strokeWidth={1}
                             />
@@ -419,11 +461,11 @@ export const PortfolioChart = memo(function PortfolioChart({
                             x={(cx ?? 0) + (paired ? (buy ? -7 : 7) : 0)}
                             y={(cy ?? 0) - 10}
                             textAnchor="middle"
-                            fill={buy ? "#ef4444" : "#3b82f6"}
+                            fill={color}
                             fontSize={11}
                             fontWeight={700}
                           >
-                            {buy ? "B" : "S"}
+                            {mixed ? "T" : buy ? "B" : "S"}
                           </text>
                         </g>
                       </TooltipTrigger>
@@ -431,6 +473,7 @@ export const PortfolioChart = memo(function PortfolioChart({
                         <p>{label}</p>
                         {marker.trades.map((trade, index) => (
                           <p key={index}>
+                            {trade.action === "buy" ? "买入" : "卖出"}{" "}
                             <InstrumentLink symbol={trade.symbol} /> · {trade.quantity} 股 ·{" "}
                             {formatMoney(trade.price)} 元
                           </p>
@@ -444,6 +487,20 @@ export const PortfolioChart = memo(function PortfolioChart({
           </ComposedChart>
         </ResponsiveContainer>
       </div>
+      {bounded && (
+        <Suspense fallback={<div className="h-14" />}>
+          <PortfolioZoom
+            key={resourceId}
+            days={allDays}
+            data={allData}
+            start={startIndex}
+            end={endIndex}
+            onRange={(startIndex, endIndex) =>
+              setWindowRange({ id: resourceId, startIndex, endIndex })
+            }
+          />
+        </Suspense>
+      )}
     </div>
   )
 })

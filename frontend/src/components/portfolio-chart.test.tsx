@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vitest"
 import { apiRequest } from "@/lib/api/client"
 
 import { CollapsedDescription } from "./collapsed-description"
-import { groupTradeMarkers, PortfolioChart } from "./portfolio-chart"
+import { groupTradeMarkers, PortfolioChart, trailingStart } from "./portfolio-chart"
 
 vi.mock("@/lib/api/client", () => ({ apiRequest: vi.fn() }))
 afterEach(() => {
@@ -40,10 +40,7 @@ it("同日买卖分组且保留多笔明细；不把无估值日和非成交动�
     ],
     [...series[0].points, { day: "2026-10-23", amount: null, return_rate: null }],
   )
-  expect(groups.map((group) => [group.action, group.trades.length])).toEqual([
-    ["buy", 2],
-    ["sell", 1],
-  ])
+  expect(groups.map((group) => [group.action, group.trades.length])).toEqual([["mixed", 3]])
 })
 
 it("切换单位、临时添加移除与失败后重试；实盘无回测来源", async () => {
@@ -81,4 +78,8 @@ it("长说明只显示15字，悬停和点击显示全文", async () => {
   expect(await screen.findByText(text)).toBeInTheDocument()
   fireEvent.click(trigger)
   expect(screen.getByText(text)).toBeInTheDocument()
+})
+
+it("三个月窗口按自然月回退并处理月末", () => {
+  expect(trailingStart(["2024-02-28", "2024-02-29", "2024-05-31"], 3)).toBe(1)
 })

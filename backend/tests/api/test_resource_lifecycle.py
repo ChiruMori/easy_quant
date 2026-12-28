@@ -224,3 +224,14 @@ def test_running_quick_test_blocks_strategy_delete():
         == 409
     )
     assert "bt" in container.backtests.rows
+
+
+def test_delete_backtest_only_after_releasing_live_reference():
+    client, container, headers, strategy_id = setup_graph()
+    url = "/api/v1/backtests/bt"
+    assert client.delete(url, headers=headers, json={"confirmed": True}).status_code == 409
+    del container.state.live_instances["live"]
+    assert client.delete(url, headers=headers, json={"confirmed": False}).status_code == 409
+    assert client.delete(url, headers=headers, json={"confirmed": True}).status_code in (200, 204)
+    assert "bt" not in container.backtests.rows
+    assert container.state.strategies.get_definition(strategy_id)

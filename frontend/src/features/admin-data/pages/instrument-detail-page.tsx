@@ -41,13 +41,13 @@ export function InstrumentDetailPage() {
       : location.pathname.startsWith("/admin/")
         ? "/admin/data?tab=stocks"
         : "/market"
-  const isEtf = /^(5|159)/.test(symbol)
-  const isIndex = /^(sh|sz)\d{6}$/i.test(symbol)
+  const isEtf = /^(5|15[89])/.test(symbol)
+  const isIndex = /^(sh|sz|bj)\d{6}$/i.test(symbol)
   const [range, setRange] = useState({ start: "", end: "" })
   const [appliedRange, setAppliedRange] = useState(range)
   const [period, setPeriod] = useState<CandlePeriod>("day")
   const [adjustment, setAdjustment] = useState<"raw" | "qfq" | "hfq">("qfq")
-  const priceBasis = isIndex || isEtf ? "raw" : adjustment
+
   const [statusReason, setStatusReason] = useState("")
   const [statusMessage, setStatusMessage] = useState("")
   const [statusSaving, setStatusSaving] = useState(false)
@@ -56,7 +56,11 @@ export function InstrumentDetailPage() {
     queryKey: ["instrument", symbol],
     queryFn: () => getInstrument(symbol),
   })
+  const coverage = instrument.data?.price_coverage
+  const adjustable = !isIndex && (!isEtf || Boolean(coverage))
+  const priceBasis = adjustable ? adjustment : "raw"
   const bars = useQuery({
+    enabled: !isEtf || !!instrument.data,
     queryKey: ["instrument-bars", symbol, appliedRange, priceBasis],
     queryFn: () => getInstrumentDailyBars(symbol, appliedRange.start, appliedRange.end, priceBasis),
   })
@@ -159,8 +163,9 @@ export function InstrumentDetailPage() {
         <CardHeader>
           <CardTitle>K 线图</CardTitle>
           <CardDescription>
-            红涨绿跌；支持拖动和滚轮缩放。默认加载近十年日线，可通过图例切换 EXPMA12、SAR
-            和成交量，周/月线由日线聚合。 默认叠加 MA5（5
+            红涨绿跌；支持拖动和滚轮缩放。默认加载近十年日线，可通过图例切换
+            EXPMA12、SAR、BOLL（20，2）、BBI（3、6、12、24） 和成交量，周/月线由日线聚合。 默认叠加
+            MA5（5
             {period === "day" ? "日" : period === "week" ? "周" : "月"}收盘均线），从所选区间的第 5
             根 K 线开始绘制；点击图例可隐藏。
           </CardDescription>
@@ -170,7 +175,31 @@ export function InstrumentDetailPage() {
             value={priceBasis}
             onValueChange={(value) => setAdjustment(value as typeof adjustment)}
           >
-            {!isIndex && !isEtf && (
+            {isIndex && (
+              <p className="text-sm text-muted-foreground">
+                指数按数据源原始点位展示，不适用基金份额复权。价格指数与全收益指数的分红处理不同，对比时请核对指数口径。
+              </p>
+            )}
+            {isEtf && (
+              <div className="rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm leading-6">
+                {coverage ? (
+                  <p>
+                    平台复权数据覆盖 {coverage.start} 至 {coverage.end}，共 {coverage.events}{" "}
+                    个价格事件。
+                    {coverage.issues > 0 &&
+                      `有 ${coverage.issues} 项待核实，暂时无法查看涉及这些日期的复权行情。`}
+                  </p>
+                ) : (
+                  <p>
+                    暂无可核验的复权资料，仅显示原价。拆分或分红可能导致价格跳变，请勿直接据此判断亏损。
+                  </p>
+                )}
+                <p>
+                  复权价格仅用于研究。份额拆分、分红到账等实际权益需要另行确认，持仓缺少权益资料时会停止相关处理。
+                </p>
+              </div>
+            )}
+            {adjustable && (
               <TabsList aria-label="价格复权方式">
                 {<TabsTrigger value="qfq">前复权</TabsTrigger>}
                 <TabsTrigger value="raw">不复权</TabsTrigger>

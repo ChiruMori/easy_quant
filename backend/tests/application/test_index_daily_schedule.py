@@ -3,7 +3,7 @@ from typing import Any, cast
 
 import pytest
 
-from easy_quant.domain.market_data.indices import INDEX_CATALOG
+from easy_quant.domain.market_data.indices import PRIMARY_INDICES
 from easy_quant.domain.scheduling.entities import Job
 from easy_quant.domain.shared.errors import ValidationError
 from easy_quant.worker.handlers.market_data import register_market_data_handlers
@@ -47,8 +47,8 @@ def test_index_schedule_uses_publish_boundary_all_indices_and_existing_coverage(
     result = handler(
         Job("indices", "index-daily-update", "indices", {}, container.authentication.clock.now())
     )
-    assert result is not None and result["record_count"] == 2 * len(INDEX_CATALOG)
-    assert [kwargs["symbols"][0] for _, kwargs in calls] == list(INDEX_CATALOG)
+    assert result is not None and result["record_count"] == 2 * len(PRIMARY_INDICES)
+    assert [kwargs["symbols"][0] for _, kwargs in calls] == list(PRIMARY_INDICES)
     assert all(
         dataset == "daily-bars" and kwargs["end_day"] == date(2026, 9, 29)
         for dataset, kwargs in calls

@@ -10,6 +10,7 @@ import { ConfirmAction } from "@/components/confirm-action"
 import { IconButton } from "@/components/icon-button"
 import { InstrumentLink } from "@/components/instrument-link"
 import { ListPagination } from "@/components/list-pagination"
+import { MarketBasisNote } from "@/components/market-basis-note"
 import { MetricCard } from "@/components/metric-card"
 import { PageHeader } from "@/components/page-header"
 import { PortfolioChart } from "@/components/portfolio-chart"
@@ -286,6 +287,7 @@ export function LiveDetailPage({
           </div>
         }
       />
+      <MarketBasisNote />
       <LiveSchedulePanel instanceId={current.id} status={current.status} />
       {current.status !== "terminated" && (
         <CorporateActionsPanel instanceId={current.id} onChanged={refresh} />

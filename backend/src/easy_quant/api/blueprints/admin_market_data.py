@@ -21,7 +21,7 @@ from easy_quant.api.schemas.market_data import (
 )
 from easy_quant.application.services.audit_runtime import record_audit
 from easy_quant.domain.market_data.calendar import TradingCalendar
-from easy_quant.domain.market_data.indices import INDEX_CATALOG, index_instruments, is_index
+from easy_quant.domain.market_data.indices import ETF_CATALOG, index_instruments, is_index
 from easy_quant.domain.scheduling.entities import Job
 from easy_quant.domain.shared.errors import ValidationError
 from easy_quant.infrastructure.core import UuidGenerator
@@ -155,6 +155,8 @@ def coverage_response(*, with_prices=False):
     sync_status = request.args.get("status", "").strip()
     after_symbol = request.args.get("after", "").strip()
     before_symbol = request.args.get("before", "").strip()
+    if with_prices:
+        after_symbol = before_symbol = ""
     if after_symbol and before_symbol:
         raise ValidationError("after 和 before 不能同时指定")
     page = max(1, request.args.get("page", 1, type=int) or 1)
@@ -167,6 +169,8 @@ def coverage_response(*, with_prices=False):
         now=now,
         close_time=time.fromisoformat(get_container().settings.daily_data_publish_time),
     )
+    if with_prices:
+        page, page_size = 1, 20
     instrument_count, total, page, summaries = store.coverage_page(
         page=page,
         page_size=page_size,
@@ -175,7 +179,7 @@ def coverage_response(*, with_prices=False):
         after_symbol=after_symbol,
         before_symbol=before_symbol,
         target_day=target.recommended_end_day,
-        instrument_type=request.args.get("instrument_type", ""),
+        instrument_type="stock" if with_prices else request.args.get("instrument_type", ""),
     )
     rows = []
     from .market_data import quote_fields
@@ -239,6 +243,8 @@ def coverage_response(*, with_prices=False):
                 "recommended_end_day": freshness.recommended_end_day.isoformat(),
             }
         )
+    if with_prices:
+        return success({"items": rows})
     return success(
         {
             "instrument_count": instrument_count,
@@ -523,15 +529,34 @@ def list_indices():
         now=container.authentication.clock.now(),
         close_time=time.fromisoformat(container.settings.daily_data_publish_time),
     ).recommended_end_day
-    coverage = container.market_data.bar_coverage(list(INDEX_CATALOG))
+    search = request.args.get("search", "").strip().casefold()
+    page = max(1, request.args.get("page", 1, type=int) or 1)
+    etfs = request.args.get("instrument_type") == "etf"
+    catalog = (
+        [
+            {
+                "symbol": s,
+                "name": name,
+                "exchange": "上海证券交易所" if s.startswith("5") else "深圳证券交易所",
+            }
+            for s, name in ETF_CATALOG.items()
+        ]
+        if etfs
+        else index_instruments()
+    )
+    matches = [row for row in catalog if search in f"{row['symbol']} {row['name']}".casefold()]
+    subset = matches[(page - 1) * 50 : page * 50]
+    coverage = (
+        container.market_data.bar_coverage([str(row["symbol"]) for row in subset]) if subset else {}
+    )
     items = []
-    for instrument in index_instruments():
+    for instrument in subset:
         summary = coverage.get(str(instrument["symbol"]), {})
         first, last = summary.get("first_day"), summary.get("last_day")
         items.append(
             {
                 **instrument,
-                "tradable": False,
+                "tradable": etfs,
                 "adjustment": "none",
                 "first_trading_day": first.isoformat() if first else None,
                 "last_trading_day": last.isoformat() if last else None,
@@ -546,6 +571,9 @@ def list_indices():
     return success(
         {
             "items": items,
+            "total": len(matches),
+            "page_size": 50,
+            "page": page,
             "recommended_end_day": target.isoformat(),
             "calendar_estimated": calendar.is_estimated(target),
         }

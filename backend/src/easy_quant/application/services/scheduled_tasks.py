@@ -3,14 +3,14 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from easy_quant.domain.market_data.indices import INDEX_CATALOG
+from easy_quant.domain.market_data.indices import INDEX_CATALOG, PRIMARY_INDICES
 from easy_quant.domain.scheduling.entities import ScheduledTask, ScheduleKind
 from easy_quant.domain.shared.errors import ValidationError
 from easy_quant.domain.shared.value_objects import ensure_utc
 
 
 def validate_index_configuration(configuration: dict) -> None:
-    symbols = configuration.get("symbols", list(INDEX_CATALOG))
+    symbols = configuration.get("symbols", list(PRIMARY_INDICES))
     if (
         not isinstance(symbols, list)
         or not symbols

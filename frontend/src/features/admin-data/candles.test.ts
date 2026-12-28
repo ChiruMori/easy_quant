@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { aggregateCandles, indicators } from "./candles"
+import { aggregateCandles, bands, indicators } from "./candles"
 import type { DailyBar } from "./types"
 
 const bars: DailyBar[] = [
@@ -84,4 +84,13 @@ describe("A 股 K 线周期", () => {
       volume: "2",
     })
   })
+})
+
+it("BOLL 使用20期总体标准差，BBI 等待24期", () => {
+  const data = bands(Array.from({ length: 24 }, (_, i) => ({ ...bars[0], close: String(i + 1) })))
+  expect(data.upper[18]).toBeNull()
+  expect(data.upper[19]).toBeCloseTo(10.5 + 2 * Math.sqrt(33.25))
+  expect(data.lower[19]).toBeCloseTo(10.5 - 2 * Math.sqrt(33.25))
+  expect(data.bbi[22]).toBeNull()
+  expect(data.bbi[23]).toBe((23 + 21.5 + 18.5 + 12.5) / 4)
 })

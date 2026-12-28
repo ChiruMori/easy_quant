@@ -2,7 +2,9 @@ import Decimal from "decimal.js"
 import { useState } from "react"
 
 import { EmptyState } from "@/components/app-shell"
+import { DeleteResourceButton } from "@/components/delete-resource-button"
 import { InstrumentLink } from "@/components/instrument-link"
+import { MarketBasisNote } from "@/components/market-basis-note"
 import { MetricCard } from "@/components/metric-card"
 import { PageHeader } from "@/components/page-header"
 import { PortfolioChart, type PortfolioSeries } from "@/components/portfolio-chart"
@@ -25,7 +27,7 @@ import { localizedLabel } from "@/lib/labels"
 import type { Backtest } from "../api"
 import { RenameBacktest } from "../components/rename-backtest"
 import { StockPerformanceTable } from "../components/stock-performance-table"
-import { backtestStatusLabel, formatMetric, metricLabel } from "../format"
+import { backtestStatusLabel, formatMetric, metricHelp, metricLabel } from "../format"
 
 export function BacktestDetailPage({ run }: { run: Backtest }) {
   const [configureLive, setConfigureLive] = useState(false)
@@ -65,6 +67,12 @@ export function BacktestDetailPage({ run }: { run: Backtest }) {
         description={`状态：${backtestStatusLabel(run.status)}（${run.progress}%）`}
         actions={
           <>
+            <DeleteResourceButton
+              path={"/backtests/" + run.id}
+              label="删除回测"
+              description="删除该回测及其结果，保留策略版本。"
+              onDeleted={() => window.location.assign("/backtests")}
+            />
             <RenameBacktest id={run.id} name={name} onSaved={setRenamed} />
             <Button
               disabled={run.status !== "succeeded"}
@@ -75,6 +83,7 @@ export function BacktestDetailPage({ run }: { run: Backtest }) {
           </>
         }
       />
+      <MarketBasisNote />
       <StrategyPreview strategy={run.strategy} versionId={run.strategy_version_id} />
       {configureLive && (
         <StartLivePage
@@ -188,6 +197,7 @@ export function BacktestDetailPage({ run }: { run: Backtest }) {
               <MetricCard
                 key={key}
                 label={metricLabel(key)}
+                help={metricHelp[key]}
                 value={formatMetric(key, value)}
                 tone={
                   ["cumulative_return", "annualized_return", "benchmark_return"].includes(key) &&

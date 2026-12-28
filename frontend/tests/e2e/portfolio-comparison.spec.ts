@@ -243,14 +243,14 @@ for (const width of [1440, 360]) {
     await expect(page.getByRole("columnheader", { name: "创建时间" })).toBeVisible()
     await expect(page.getByRole("cell", { name: "2026/10/21 10:00:00" })).toBeVisible()
     await page.goto("/backtests/chart-v1")
-    await expect(page.locator('[data-trade-marker="buy"]')).toHaveCount(1)
-    await expect(page.locator('[data-trade-marker="sell"]')).toHaveCount(2)
+    await expect(page.locator('[data-trade-marker="mixed"]')).toHaveCount(1)
+    await expect(page.locator('[data-trade-marker="sell"]')).toHaveCount(1)
     await expectMarkersAligned(page)
-    await page.locator('[data-trade-marker="buy"]').focus()
-    await expect(page.getByRole("tooltip")).toContainText("2 笔模拟成交")
+    await page.locator('[data-trade-marker="mixed"]').focus()
+    await expect(page.getByRole("tooltip")).toContainText("3 笔模拟成交")
     await expect(page.getByRole("tooltip")).toContainText("000002")
     await page.getByRole("tab", { name: "收益率（%）", exact: true }).click()
-    await expect(page.locator("[data-trade-marker]")).toHaveCount(3)
+    await expect(page.locator("[data-trade-marker]")).toHaveCount(2)
     await expectMarkersAligned(page)
     await expect(page.getByRole("img", { name: /组合权益曲线/ })).toHaveAttribute(
       "aria-label",
@@ -295,6 +295,29 @@ for (const width of [1440, 360]) {
     await page.screenshot({ path: testInfo.outputPath(`comparison-${width}.png`), fullPage: true })
     await page.reload()
     await expect(page.getByRole("button", { name: /^移除对比/ })).toHaveCount(0)
+    run.periods = Array.from({ length: 181 }, (_, i) => ({
+      trading_day: new Date(Date.UTC(2026, 9, 21 - 180 + i)).toISOString().slice(0, 10),
+      equity: String(100000 + i),
+      benchmark_equity: "100000",
+    }))
+    await page.reload()
+    await expect(page.getByText("2026-07-21 至 2026-10-21", { exact: true })).toBeVisible()
+    await expect(page.getByRole("button", { name: "1个月", exact: true })).toHaveCount(0)
+    const slide = page.getByLabel("拖动两端选择范围，拖动中间移动窗口").locator("canvas")
+    await slide.scrollIntoViewIfNeeded()
+    const box = await slide.boundingBox()
+    if (!box) throw new Error("缺少范围拖动条")
+    const drag = async (from: number, to: number) => {
+      await page.mouse.move(box.x + box.width * from, box.y + box.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(box.x + box.width * to, box.y + box.height / 2, { steps: 10 })
+      await page.mouse.up()
+    }
+    await slide.screenshot({ path: testInfo.outputPath(`zoom-${width}.png`) })
+    await drag(0.75, 0.4)
+    await expect(page.locator("[data-trade-marker]")).toHaveCount(0)
+    await drag(0.4, 0.9)
+    await expect(page.locator("[data-trade-marker]")).toHaveCount(2)
     await page.goto("/live/chart-live-v1")
     await expect(page.getByRole("alert")).toContainText("估值暂时不可用")
     await page.getByRole("button", { name: "重试估值", exact: true }).click()

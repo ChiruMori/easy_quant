@@ -4,7 +4,7 @@ from flask import Blueprint, g, request
 
 from easy_quant.api.dependencies import get_container
 from easy_quant.api.middleware.auth import require_user
-from easy_quant.api.resource_lifecycle import resource_mutation
+from easy_quant.api.resource_lifecycle import delete_resource, inspect_resource, resource_mutation
 from easy_quant.api.responses import success
 from easy_quant.api.schemas.backtests import BacktestCompareRequest, BacktestCreateRequest
 from easy_quant.api.strategy_context import strategy_context
@@ -152,6 +152,25 @@ def get_backtest(run_id: str):
     run = get_container().backtests.get(run_id)
     if run is None or run["owner_id"] != g.current_user.id:
         return success(None, status=404)
+    from decimal import Decimal
+
+    from easy_quant.domain.backtesting.metrics import relative_metrics
+
+    periods = run.get("periods", [])
+    if periods and "sharpe_ratio" not in run.get("metrics", {}):
+        extra = relative_metrics(
+            [Decimal(str(p["equity"])) for p in periods],
+            [Decimal(str(p["benchmark_equity"])) for p in periods]
+            if all(p.get("benchmark_equity") is not None for p in periods)
+            else None,
+        )
+        run = {
+            **run,
+            "metrics": {
+                **run.get("metrics", {}),
+                **{k: str(v) if v is not None else None for k, v in extra.items()},
+            },
+        }
     return success(
         {
             **_with_job_failure(run),
@@ -173,6 +192,18 @@ def stock_performance(run_id: str):
     if page < 1 or not 1 <= size <= 100:
         raise ValidationError("页码必须为正数，每页 1–100 条")
     return success(stock_performance_page(get_container(), run_id, g.current_user.id, page, size))
+
+
+@blueprint.get("/<run_id>/deletion-preview")
+@require_user
+def preview_delete(run_id: str):
+    return inspect_resource("backtest", run_id)
+
+
+@blueprint.delete("/<run_id>")
+@require_user
+def remove_backtest(run_id: str):
+    return delete_resource("backtest", run_id)
 
 
 @blueprint.post("/compare")

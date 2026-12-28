@@ -21,7 +21,27 @@ def instrument_response(symbol: str):
             "name": (INDEX_CATALOG | ETF_CATALOG)[normalized],
             "exchange": "上海证券交易所"
             if normalized.startswith(("sh", "5"))
+            else "北京证券交易所"
+            if normalized.startswith("bj")
             else "深圳证券交易所",
+        }
+    if normalized in ETF_CATALOG and instrument:
+        from easy_quant.domain.market_data.research_actions import TDX_PRICE_DATASET
+
+        publications = get_container().market_data.list_records(TDX_PRICE_DATASET, normalized)
+        publication = max(
+            publications, key=lambda row: str(row.get("available_at", "")), default={}
+        )
+        instrument = {
+            **instrument,
+            "price_coverage": {
+                "start": publication.get("start_day"),
+                "end": publication.get("end_day"),
+                "issues": len(publication.get("issues", [])),
+                "events": len(publication.get("events", [])),
+            }
+            if publication
+            else None,
         }
     return success(instrument, status=200 if instrument is not None else 404)
 
@@ -217,7 +237,10 @@ def quote_fields(values):
 
 def catalog_response(catalog):
     store = get_container().market_data
-    coverage = store.bar_coverage(list(catalog))
+    search = request.args.get("search", "").strip().casefold()
+    matches = [s for s, name in catalog.items() if search in (s + name).casefold()]
+    keys = matches[:20]
+    coverage = store.bar_coverage(keys) if keys else {}
     prices = store.recent_closes(list(coverage))
     return success(
         {
@@ -230,9 +253,10 @@ def catalog_response(catalog):
                     "record_count": row.get("count", 0),
                     **quote_fields(prices.get(symbol, [])),
                 }
-                for symbol, name in catalog.items()
+                for symbol in keys
+                for name in [catalog[symbol]]
                 for row in [coverage.get(symbol, {})]
-            ]
+            ],
         }
     )
 

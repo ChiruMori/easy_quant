@@ -1,5 +1,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { CalendarClock, ChevronDown, Database, FileUp, RefreshCw } from "lucide-react"
+import {
+  CalendarClock,
+  ChartCandlestick,
+  ChevronDown,
+  Database,
+  FileUp,
+  RefreshCw,
+} from "lucide-react"
 import { useEffect, useState } from "react"
 import { Link, useSearchParams } from "react-router-dom"
 
@@ -17,7 +24,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import {
   Select,
@@ -45,18 +51,19 @@ import {
   useDatasets,
   useMarketDataCoverage,
 } from "../api"
+import { MarketPagination } from "../components/market-pagination"
 import { SourceToggleForm } from "../components/source-toggle-form"
 import type { Acquisition } from "../types"
 import { IndicesPanel } from "./indices-page"
 
 export function MaintenancePage() {
   const [searchParams, setSearchParams] = useSearchParams()
-  const tab = searchParams.get("tab") === "indices" ? "indices" : "stocks"
+  const tab = ["indices", "etfs"].includes(searchParams.get("tab") ?? "")
+    ? searchParams.get("tab")!
+    : "stocks"
 
   const queryClient = useQueryClient()
   const [page, setPage] = useState(1)
-  const [pageInput, setPageInput] = useState("1")
-  const [pageError, setPageError] = useState("")
   const [cursor, setCursor] = useState<{ after?: string; before?: string }>({})
   const [searchInput, setSearchInput] = useState("")
   const [search, setSearch] = useState("")
@@ -196,7 +203,7 @@ export function MaintenancePage() {
             value={tab}
             onValueChange={(value) => {
               const next = new URLSearchParams(searchParams)
-              if (value === "indices") next.set("tab", "indices")
+              if (value === "indices" || value === "etfs") next.set("tab", value)
               else next.set("tab", "stocks")
               setSearchParams(next, { replace: true })
             }}
@@ -204,6 +211,7 @@ export function MaintenancePage() {
             <TabsList aria-label="标的类型">
               <TabsTrigger value="stocks">股票</TabsTrigger>
               <TabsTrigger value="indices">指数</TabsTrigger>
+              <TabsTrigger value="etfs">ETF</TabsTrigger>
             </TabsList>
             <TabsContent value="stocks">
               <Card>
@@ -254,7 +262,6 @@ export function MaintenancePage() {
                     onSubmit={(event) => {
                       event.preventDefault()
                       setPage(1)
-                      setPageInput("1")
                       setCursor({})
                       setSearch(searchInput.trim())
                     }}
@@ -279,7 +286,6 @@ export function MaintenancePage() {
                         onValueChange={(value) => {
                           setStatus(value)
                           setPage(1)
-                          setPageInput("1")
                           setCursor({})
                         }}
                       >
@@ -325,7 +331,7 @@ export function MaintenancePage() {
                           <TableRow key={item.symbol}>
                             <TableCell className="max-w-48 truncate font-medium" title={item.name}>
                               <Link
-                                className="underline-offset-4 hover:underline"
+                                className="text-blue-600 underline-offset-4 hover:underline dark:text-blue-400"
                                 to={`/admin/data/instruments/${item.symbol}`}
                               >
                                 {item.symbol} {item.name}
@@ -391,81 +397,33 @@ export function MaintenancePage() {
                   )}
                 </CardContent>
                 {coverage.data && coverage.data.total > 0 && (
-                  <CardContent className="flex flex-col gap-3 border-t pt-4 lg:flex-row lg:items-center lg:justify-between">
-                    <p className="text-sm text-muted-foreground">
-                      第 {coverage.data.page} /{" "}
-                      {Math.max(1, Math.ceil(coverage.data.total / coverage.data.page_size))} 页，共{" "}
-                      {coverage.data.total.toLocaleString("zh-CN")} 条
-                    </p>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Button
-                        variant="outline"
-                        disabled={page <= 1 || coverage.isFetching}
-                        onClick={() => {
-                          setCursor({ before: coverage.data.previous_cursor ?? undefined })
-                          setPage((value) => value - 1)
-                          setPageInput(String(page - 1))
-                        }}
-                      >
-                        上一页
-                      </Button>
-                      <Button
-                        variant="outline"
-                        disabled={
-                          page * coverage.data.page_size >= coverage.data.total ||
-                          coverage.isFetching
-                        }
-                        onClick={() => {
-                          setCursor({ after: coverage.data.next_cursor ?? undefined })
-                          setPage((value) => value + 1)
-                          setPageInput(String(page + 1))
-                        }}
-                      >
-                        下一页
-                      </Button>
-                      <form
-                        className="flex flex-wrap items-center gap-2"
-                        onSubmit={(event) => {
-                          event.preventDefault()
-                          const target = Number(pageInput)
-                          const lastPage = Math.ceil(coverage.data.total / coverage.data.page_size)
-                          if (!Number.isSafeInteger(target) || target < 1 || target > lastPage) {
-                            setPageError(`请输入 1 到 ${lastPage} 之间的页码`)
-                            return
-                          }
-                          setPageError("")
-                          setCursor({})
-                          setPage(target)
-                        }}
-                      >
-                        <FieldGroup className="w-24 shrink-0 gap-0">
-                          <Field className="gap-0">
-                            <FieldLabel className="sr-only" htmlFor="coverage-page">
-                              页码
-                            </FieldLabel>
-                            <Input
-                              id="coverage-page"
-                              type="text"
-                              inputMode="numeric"
-                              pattern="[0-9]*"
-                              aria-label="页码"
-                              value={pageInput}
-                              onChange={(event) => setPageInput(event.target.value)}
-                            />
-                          </Field>
-                        </FieldGroup>
-                        <Button type="submit" disabled={coverage.isFetching}>
-                          跳转
-                        </Button>
-                      </form>
-                      {pageError && <p role="alert">{pageError}</p>}
-                    </div>
+                  <CardContent>
+                    <MarketPagination
+                      key={page}
+                      page={page}
+                      pageSize={coverage.data.page_size}
+                      total={coverage.data.total}
+                      busy={coverage.isFetching}
+                      onPage={(target, direction) => {
+                        setCursor(
+                          direction === "previous"
+                            ? { before: coverage.data.previous_cursor ?? undefined }
+                            : direction === "next"
+                              ? { after: coverage.data.next_cursor ?? undefined }
+                              : {},
+                        )
+                        setPage(target)
+                      }}
+                    />
                   </CardContent>
                 )}
               </Card>
             </TabsContent>
             <TabsContent value="indices">
               <IndicesPanel />
+            </TabsContent>
+            <TabsContent value="etfs">
+              <IndicesPanel etf />
             </TabsContent>
           </Tabs>
         </section>
@@ -475,7 +433,7 @@ export function MaintenancePage() {
 }
 export function DatasetsPage() {
   const [params] = useSearchParams()
-  return ["stocks", "indices"].includes(params.get("tab") ?? "") ? (
+  return ["stocks", "indices", "etfs"].includes(params.get("tab") ?? "") ? (
     <MaintenancePage />
   ) : (
     <SourcesPage />
@@ -516,7 +474,10 @@ function SourcesPage() {
                   </Link>
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild>
-                  <Link to="/admin/data?tab=stocks">行情维护</Link>
+                  <Link to="/admin/data?tab=stocks">
+                    <ChartCandlestick />
+                    行情维护
+                  </Link>
                 </DropdownMenuItem>
               </DropdownMenuGroup>
               <DropdownMenuSeparator />

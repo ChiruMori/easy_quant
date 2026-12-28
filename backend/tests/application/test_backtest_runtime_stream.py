@@ -47,6 +47,22 @@ def test_backtest_context_uses_bounded_history_over_many_days(monkeypatch, fixed
             "initial_cash": "100000",
         },
     }
+    # 通达信全量归档中的新股仅有区间末日的交易记录。
+    container.market_data.upsert_bars(
+        [
+            {
+                "symbol": "920067",
+                "trading_day": days[-1].isoformat(),
+                "source": "tdx-official",
+                "open": "10",
+                "high": "11",
+                "low": "9",
+                "close": "10",
+                "volume": "100",
+                "available_at": f"{days[-1].isoformat()}T15:00:00+08:00",
+            }
+        ]
+    )
     observed_bounds: list[date] = []
 
     class Runner:

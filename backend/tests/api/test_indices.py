@@ -181,3 +181,25 @@ def test_failed_index_source_keeps_coverage_empty_and_can_be_retried():
     assert retry_job
     registry.get(retry_job.job_type)(retry_job)
     assert len(container.market_data.list_bars(symbol="sh000300")) == 1
+
+
+def test_expanded_index_search_and_pagination():
+    _, client, _ = setup()
+    url = "/api/v1/admin/market-data/indices"
+    page = client.get(url + "?page=2").get_json()["data"]
+    assert page["total"] > 2000 and len(page["items"]) == 50
+    result = client.get(url + "?search=880006").get_json()["data"]
+    assert result["items"][0]["symbol"] == "sh880006"
+
+
+def test_public_search_hides_counts_and_admin_can_maintain_etfs():
+    _, client, _ = setup()
+    for path in ["indices", "etfs", "coverage"]:
+        data = client.get("/api/v1/market-data/" + path + "?page=2&page_size=100").get_json()[
+            "data"
+        ]
+        assert set(data) == {"items"} and len(data["items"]) <= 20
+    rows = client.get(
+        "/api/v1/admin/market-data/indices?instrument_type=etf&search=515000"
+    ).get_json()["data"]["items"]
+    assert rows[0]["symbol"] == "515000"

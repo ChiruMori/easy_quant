@@ -49,6 +49,14 @@ class ResourceLifecycleService:
                     "如需删除策略，请先手动删除相关实盘数据（运行或暂停的实盘须先终止）。"
                 )
             name = (selected.name or item.name) if selected is not None else item.name
+        elif kind == "backtest":
+            item = graph.backtests.get(identifier)
+            if not item or item["owner_id"] != owner_id:
+                raise NotFoundError(kind)
+            if any(row.get("backtest_id") == identifier for row in instances.values()):
+                raise StateConflictError("此回测关联实盘，保留实盘期间不可删除")
+            runs = {identifier}
+            name = item.get("name") or identifier
         elif kind == "live":
             item = instances.get(identifier)
             if item is None or item["owner_id"] != owner_id:
@@ -93,7 +101,7 @@ class ResourceLifecycleService:
             job
             for job in graph.jobs.values()
             if job in quick
-            or (kind in {"strategy", "strategy_version"} and job.payload.get("backtest_id") in runs)
+            or job.payload.get("backtest_id") in runs
             or (kind == "live" and job.payload.get("instance_id") == identifier)
         ]
         if any(job.status.value == "running" for job in related):
@@ -151,6 +159,9 @@ class ResourceLifecycleService:
                     ).id
                 else:
                     del graph.strategies[strategy_id]
+            elif kind == "backtest":
+                self._remove_jobs(graph, lambda job: job.payload.get("backtest_id") == identifier)
+                del graph.backtests[identifier]
             elif kind == "live":
                 recommendations = docs.setdefault("recommendations", {}).pop(identifier, [])
                 rec_ids = {row["id"] for row in recommendations}

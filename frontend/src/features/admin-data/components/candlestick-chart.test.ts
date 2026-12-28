@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest"
+import { init, use } from "echarts/core"
+import { SVGRenderer } from "echarts/renderers"
+import { describe, expect, it, vi } from "vitest"
 
 import { candlestickOption, formatCandleTooltip, formatVolume } from "./candlestick-chart"
 
@@ -73,4 +75,31 @@ describe("A 股 K 线配置", () => {
     expect(tooltip.formatter([{ dataIndex: 0 }])).toContain("开盘：10")
     expect(JSON.stringify(option.series)).toContain('"name":"K 线"')
   })
+})
+
+it("可见窗口变化时重新取最高价与最低价", () => {
+  const context = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null)
+  use([SVGRenderer])
+  const chart = init(null, undefined, { renderer: "svg", ssr: true, width: 850, height: 520 })
+  try {
+    const bars = Array.from({ length: 6 }, (_, i) => ({
+      trading_day: `2026-11-0${i + 1}`,
+      open: "10",
+      close: "10",
+      high: i === 0 ? "22.37" : "14.53",
+      low: i === 0 ? "3.16" : "8.29",
+    }))
+    chart.setOption(candlestickOption(bars, "red", "green"))
+    chart.dispatchAction({ type: "dataZoom", start: 0, end: 100 })
+    expect(chart.renderToSVGString()).toContain(">22.37<")
+    expect(chart.renderToSVGString()).toContain(">3.16<")
+    chart.dispatchAction({ type: "dataZoom", start: 45, end: 100 })
+    const zoomed = chart.renderToSVGString()
+    expect(zoomed).toContain(">14.53<")
+    expect(zoomed).toContain(">8.29<")
+    expect(zoomed).not.toContain(">22.37<")
+  } finally {
+    chart.dispose()
+    context.mockRestore()
+  }
 })

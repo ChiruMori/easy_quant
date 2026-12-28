@@ -159,6 +159,18 @@ def _protect_tdx_bars(store: Any, rows: list[dict[str, Any]]) -> None:
 
 
 class InMemoryMarketDataStore:
+    def archive_starts(self):
+        return {
+            s: r["first_day"]
+            for s, r in self.bar_bounds().items()
+            if any(
+                row["symbol"] == s
+                and row.get("source") == "tdx-official"
+                and str(row["trading_day"]) == str(r["first_day"])
+                for row in self.daily_bars.values()
+            )
+        }
+
     def __init__(
         self,
         daily_bars: dict[tuple[str, str], dict[str, Any]],
@@ -265,7 +277,7 @@ class InMemoryMarketDataStore:
     def mark_missing_instruments_delisted(self, active_symbols: set[str]) -> None:
         for symbol, instrument in self.instruments.items():
             if symbol not in active_symbols and not (
-                symbol.startswith(("sh", "sz")) and len(symbol) == 8
+                symbol.startswith(("sh", "sz", "bj")) and len(symbol) == 8
             ):
                 instrument["status"] = "delisted"
 
@@ -379,7 +391,7 @@ class InMemoryMarketDataStore:
             symbols = [
                 symbol
                 for symbol in symbols
-                if symbol not in ETF_CATALOG and not symbol.startswith(("sh", "sz"))
+                if symbol not in ETF_CATALOG and not symbol.startswith(("sh", "sz", "bj"))
             ]
         instrument_count = len(symbols)
         if search:
@@ -606,6 +618,15 @@ class InMemoryMarketDataStore:
 
 
 class SqlAlchemyMarketDataStore:
+    def archive_starts(self):
+        return dict(
+            self.session.execute(
+                select(
+                    HistoryImportStockModel.symbol, func.min(HistoryImportStockModel.first_day)
+                ).group_by(HistoryImportStockModel.symbol)
+            ).all()
+        )
+
     def __init__(self, session: Session) -> None:
         self.session = session
         self.storage = BAR_STORAGE
@@ -826,6 +847,7 @@ class SqlAlchemyMarketDataStore:
             InstrumentModel.status != "delisted",
             ~InstrumentModel.symbol.like("sh%"),
             ~InstrumentModel.symbol.like("sz%"),
+            ~InstrumentModel.symbol.like("bj%"),
         ).update({InstrumentModel.status: "delisted"}, synchronize_session=False)
         self.session.commit()
 
@@ -1117,6 +1139,7 @@ class SqlAlchemyMarketDataStore:
             InstrumentModel.symbol.not_in(list(ETF_CATALOG))
             & ~InstrumentModel.symbol.like("sh%")
             & ~InstrumentModel.symbol.like("sz%")
+            & ~InstrumentModel.symbol.like("bj%")
         )
         if instrument_type == "stock":
             symbols = symbols.where(stock_filter)

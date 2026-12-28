@@ -6,6 +6,7 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { ErrorState, LoadingState } from "@/components/app-shell"
 import { ConfirmAction } from "@/components/confirm-action"
 import { IconButton, IconLink } from "@/components/icon-button"
+import { MarketBasisNote } from "@/components/market-basis-note"
 import { PageHeader } from "@/components/page-header"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -157,6 +158,7 @@ function StrategyDraftForm({ strategy }: { strategy?: WorkspaceStrategy }) {
           </>
         }
       />
+      <MarketBasisNote />
       <div className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <section aria-label="策略编辑区" className="flex min-w-0 flex-col gap-5">
           <Card className="min-w-0">

@@ -150,9 +150,16 @@ export interface IndexCoverage {
   record_count: number
   sync_status: string
 }
-export const listIndices = () =>
-  apiRequest<{ items: IndexCoverage[]; recommended_end_day: string; calendar_estimated: boolean }>(
-    "/admin/market-data/indices",
+export const listIndices = (page = 1, search = "", etf = false) =>
+  apiRequest<{
+    items: IndexCoverage[]
+    page_size?: number
+    total?: number
+    recommended_end_day: string
+    calendar_estimated: boolean
+  }>(
+    "/admin/market-data/indices?" +
+      new URLSearchParams({ page: String(page), search, instrument_type: etf ? "etf" : "index" }),
   )
 export function useIndustries(enabled = true) {
   return useQuery({

@@ -106,17 +106,15 @@ export function MarketPage() {
   const [params, set] = useSearchParams()
   const tab = ["indices", "etfs"].includes(params.get("tab") ?? "") ? params.get("tab")! : "stocks"
   const stock = tab === "stocks",
-    search = params.get("search") ?? "",
-    page = Number(params.get("page")) || 1
+    search = params.get("search") ?? ""
   const industry = params.get("industry")
   const industries = useIndustries(stock || !!industry)
   const query = new URLSearchParams({
-    page: String(page),
     search,
     instrument_type: "stock",
     status: params.get("status") ?? "",
   })
-  const path = stock ? "coverage?" + query : tab
+  const path = (stock ? "coverage" : tab) + "?" + query
   const result = useQuery({
     queryKey: ["market", path],
     queryFn: () => apiRequest<MarketDataCoverage>("/market-data/" + path),
@@ -133,13 +131,7 @@ export function MarketPage() {
         last_close: null,
         previous_close: null,
       }))
-    : (result.data?.items ?? []).filter((r) => stock || (r.symbol + r.name).includes(search))
-  const update = (key: string, value: string) => {
-    const next = new URLSearchParams(params)
-    next.set(key, value)
-    if (key !== "page") next.delete("page")
-    set(next, { replace: true })
-  }
+    : (result.data?.items ?? [])
   return (
     <div className="flex min-w-0 flex-col gap-5">
       <PageHeader
@@ -147,7 +139,7 @@ export function MarketPage() {
         description={
           industry
             ? "申万一级行业 · 当前可见的成分证券"
-            : "查看市场涨跌分布，按代码或名称查找历史行情。"
+            : "显示前 20 项，输入完整代码或名称可缩小范围。"
         }
       />
       {industry ? (
@@ -278,6 +270,11 @@ export function MarketPage() {
                           </TableCell>
                           <TableCell
                             className="text-right tabular-nums"
+                            title={
+                              change === null
+                                ? undefined
+                                : `收盘 ${Number(r.last_close)}，前收 ${Number(r.previous_close)}。涨跌幅按前一交易收盘价计算`
+                            }
                             style={{
                               color: change
                                 ? change > 0
@@ -288,7 +285,9 @@ export function MarketPage() {
                           >
                             {change === null
                               ? "—"
-                              : (change > 0 ? "+" : "") + change.toFixed(2) + "%"}
+                              : (change > 0 ? "+" : "") +
+                                change.toFixed(change !== 0 && Math.abs(change) < 0.005 ? 5 : 2) +
+                                "%"}
                           </TableCell>
                         </>
                       )}
@@ -299,20 +298,6 @@ export function MarketPage() {
             </Table>
           </CardContent>
         </Card>
-      )}
-      {stock && !industry && result.data && (
-        <div className="flex items-center justify-end gap-3 text-sm">
-          <Button disabled={page <= 1} onClick={() => update("page", String(page - 1))}>
-            上一页
-          </Button>
-          {page}
-          <Button
-            disabled={page * result.data.page_size >= result.data.total}
-            onClick={() => update("page", String(page + 1))}
-          >
-            下一页
-          </Button>
-        </div>
       )}
     </div>
   )

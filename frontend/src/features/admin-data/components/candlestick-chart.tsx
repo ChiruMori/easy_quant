@@ -4,19 +4,21 @@ import {
   DataZoomComponent,
   GridComponent,
   LegendComponent,
+  MarkPointComponent,
   TooltipComponent,
 } from "echarts/components"
 import { init, use as registerModules } from "echarts/core"
 import { CanvasRenderer } from "echarts/renderers"
 import { useEffect, useRef } from "react"
 
-import { type CandleBar, type CandlePeriod, indicators, movingAverage } from "../candles"
+import { bands, type CandleBar, type CandlePeriod, indicators, movingAverage } from "../candles"
 
 registerModules([
   EChartsCandlestickChart,
   LineChart,
   BarChart,
   LegendComponent,
+  MarkPointComponent,
   DataZoomComponent,
   GridComponent,
   TooltipComponent,
@@ -48,18 +50,19 @@ export function candlestickOption(
   period: CandlePeriod = "day",
 ): EChartsOption {
   const { expma, sar } = indicators(bars)
+  const { bbi, middle, upper, lower } = bands(bars)
   const average = movingAverage(bars)
   const label = `MA5（5${period === "day" ? "日" : period === "week" ? "周" : "月"}）`
   return {
     animation: false,
     grid: [
-      { left: 74, right: 16, top: 65, height: "49%" },
+      { left: 74, right: 16, top: 84, height: "44%" },
       { left: 74, right: 16, top: "68%", height: "15%" },
     ],
     axisPointer: { link: [{ xAxisIndex: "all" }] },
     legend: {
-      data: ["K 线", label, "EXPMA12", "SAR", "成交量"],
-      selected: { EXPMA12: false, SAR: false },
+      data: ["K 线", label, "EXPMA12", "SAR", "BOLL", "BBI", "成交量"],
+      selected: { BOLL: false, BBI: false, EXPMA12: false, SAR: false },
       top: 0,
     },
     tooltip: {
@@ -121,6 +124,33 @@ export function candlestickOption(
       {
         name: "K 线",
         type: "candlestick",
+        markPoint: {
+          symbol: "circle",
+          symbolSize: 5,
+          label: {
+            show: true,
+            formatter: (p) => formatPrice(Number(p.value)),
+            color: "inherit",
+            backgroundColor: "rgba(128,128,128,0.12)",
+            padding: 3,
+          },
+          data: [
+            {
+              name: "最高",
+              type: "max",
+              valueDim: "highest",
+              label: { position: "top" },
+              itemStyle: { color: upColor },
+            },
+            {
+              name: "最低",
+              type: "min",
+              valueDim: "lowest",
+              label: { position: "bottom" },
+              itemStyle: { color: downColor },
+            },
+          ],
+        },
         data: bars.map((bar) => [bar.open, bar.close, bar.low, bar.high].map(Number)),
         itemStyle: {
           color: upColor,
@@ -138,6 +168,14 @@ export function candlestickOption(
         lineStyle: { width: 1.5 },
         itemStyle: { color: "#f59e0b" },
       },
+      { type: "line", name: "BBI", data: bbi, showSymbol: false },
+      ...[upper, middle, lower].map((data, i) => ({
+        type: "line" as const,
+        name: "BOLL",
+        showSymbol: false,
+        data,
+        lineStyle: { width: 1.3, color: i === 1 ? "#eab308" : "#818cf8" },
+      })),
       { type: "line", name: "EXPMA12", showSymbol: false, data: expma },
       { type: "line", name: "SAR", symbolSize: 4, lineStyle: { opacity: 0 }, data: sar },
       {

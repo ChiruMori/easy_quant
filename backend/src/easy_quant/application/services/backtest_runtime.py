@@ -33,7 +33,12 @@ from easy_quant.domain.backtesting.execution import MarketBar
 from easy_quant.domain.market_data.calendar import TradingCalendar
 from easy_quant.domain.market_data.corporate_actions import CorporateActionBook
 from easy_quant.domain.market_data.fundamentals import FINANCIAL_DATASETS
-from easy_quant.domain.market_data.indices import INDEX_CATALOG, benchmark_symbol, is_index
+from easy_quant.domain.market_data.indices import (
+    ETF_CATALOG,
+    INDEX_CATALOG,
+    benchmark_symbol,
+    is_index,
+)
 from easy_quant.domain.shared.errors import StateConflictError
 from easy_quant.domain.strategies.entities import Signal
 from easy_quant.infrastructure.persistence.snapshot_spool import SnapshotSpool
@@ -211,6 +216,7 @@ def _execute_backtest(
                 },
             )
     missing = []
+    archive_starts = container.market_data.archive_starts()
     for symbol, item in coverage.items():
         if (
             symbol in excluded
@@ -224,11 +230,22 @@ def _execute_backtest(
             continue
         listed_on = instruments.get(symbol, {}).get("listed_on")
         listed_day = date.fromisoformat(str(listed_on)) if listed_on else expected_start
+        # 无上市元数据时，只信任通达信全量文件的首日，不把任意局部导入当作上市。
+        if not listed_on and available_start > expected_start and symbol in archive_starts:
+            listed_day = archive_starts[symbol]
         listed_days = [day for day in expected_days if day >= listed_day]
         if not listed_days:
             continue
         required_start = listed_days[0]
-        if available_start > required_start or available_end < expected_end:
+        # 仅历史目录可见的 ETF 不保证末日仍在交易，不为其生成缺失的价格。
+        historical_etf = (
+            symbol in ETF_CATALOG
+            and symbol in archive_starts
+            and instruments.get(symbol, {}).get("status") == "unknown"
+        )
+        if available_start > required_start or (
+            available_end < expected_end and not historical_etf
+        ):
             missing.append(
                 {
                     "dataset": "日线 K 线",
@@ -630,6 +647,14 @@ def _execute_backtest(
             },
         )
     periods, trades, metrics = backtest_session.finish()
+    from easy_quant.domain.backtesting.metrics import relative_metrics
+
+    metrics.update(
+        relative_metrics(
+            [x.equity for x in periods],
+            [benchmark_prices[x.trading_day.isoformat()] for x in periods] if benchmark else None,
+        )
+    )
     benchmark_base = benchmark_prices.get(expected_start.isoformat())
     if benchmark_base is not None:
         metrics["benchmark_return"] = (

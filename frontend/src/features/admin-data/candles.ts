@@ -82,3 +82,25 @@ export function indicators(bars: CandleBar[]) {
   })
   return { expma, sar }
 }
+
+export function bands(bars: CandleBar[]) {
+  const averages = [3, 6, 12, 24].map((n) => movingAverage(bars, n))
+  const bbi = bars.map((_, i) =>
+    i < 23 ? null : averages.reduce((s, a) => s + Number(a[i]), 0) / 4,
+  )
+  const middle = movingAverage(bars, 20)
+  const width = middle.map((m, i) =>
+    m === null
+      ? 0
+      : 2 *
+        Math.sqrt(
+          bars.slice(i - 19, i + 1).reduce((s, b) => s + (Number(b.close) - m) ** 2, 0) / 20,
+        ),
+  )
+  return {
+    bbi,
+    middle,
+    upper: middle.map((m, i) => (m === null ? null : m + width[i])),
+    lower: middle.map((m, i) => (m === null ? null : m - width[i])),
+  }
+}

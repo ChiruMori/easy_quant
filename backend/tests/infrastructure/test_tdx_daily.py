@@ -205,3 +205,15 @@ def test_transient_download_retries_but_rate_limit_yields_to_worker(monkeypatch)
             feed.fetch(DAY)
     assert error.value.details == {"rate_limited": True, "retry_after": "600"}
     assert delays == [2]
+
+
+@pytest.mark.parametrize(
+    ("code", "symbol"),
+    [("000002", "sh000002"), ("510310", "510310"), ("158000", "158000"), ("589000", "589000")],
+)
+def test_expanded_daily_catalog(code, symbol):
+    members = daily_members()
+    market = "sz" if code.startswith("158") else "sh"
+    members[market + "260930.cod"] = code.encode() + members["sh260930.cod"][6:]
+    members[market + "260930.md1"] = members["sh260930.md1"]
+    assert symbol in {bar.symbol for bar in parse_daily(zip_bytes(members), DAY).bars}

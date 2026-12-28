@@ -91,7 +91,7 @@ def test_future_event_is_not_in_child_snapshot_and_unknown_event_only_blocks_aff
     book.require_coverage("000001", date(2026, 9, 21), date(2026, 9, 25), AS_OF)
     prepare(store, [candidate(), candidate(ex_date="2026-09-24", category=15)], apply=True)
     book = CorporateActionBook(runtime_snapshot(store)["corporate_actions"])
-    with pytest.raises(StateConflictError, match="不能可靠转换"):
+    with pytest.raises(StateConflictError, match="价格变动尚未核实"):
         book.require_coverage("000001", date(2026, 9, 21), date(2026, 9, 25), AS_OF)
     book.require_coverage("000001", date(2026, 9, 25), date(2026, 9, 25), AS_OF)
 
@@ -323,7 +323,7 @@ def test_archive_snapshot_limits_coverage_even_when_imported_later():
     prepare(store, [{**candidate(), "archive_snapshot_day": "2026-09-24"}], apply=True)
     book = CorporateActionBook(runtime_snapshot(store)["corporate_actions"])
     book.require_coverage("000001", date(2026, 9, 21), date(2026, 9, 24), AS_OF)
-    with pytest.raises(StateConflictError, match="覆盖不足"):
+    with pytest.raises(StateConflictError, match="复权数据未覆盖所选区间"):
         book.require_coverage("000001", date(2026, 9, 21), date(2026, 9, 25), AS_OF)
     with pytest.raises(ValueError, match="旧归档"):
         prepare(store, [{**candidate(), "archive_snapshot_day": "2026-09-23"}], apply=True)
@@ -344,7 +344,7 @@ def test_previous_session_catalog_serves_premarket_but_stale_catalog_needs_real_
         later = AS_OF + timedelta(days=3)
         prepare(store, rows, now=later, apply=True)
         book = CorporateActionBook(runtime_snapshot(store)["corporate_actions"])
-        with pytest.raises(StateConflictError, match="覆盖不足"):
+        with pytest.raises(StateConflictError, match="复权数据未覆盖所选区间"):
             book.require_coverage("000001", date(2026, 9, 24), date(2026, 9, 28), later)
         prepare(store, rows, now=later, catalog_checked_at=later, apply=True)
         book = CorporateActionBook(runtime_snapshot(store)["corporate_actions"])
@@ -354,7 +354,7 @@ def test_previous_session_catalog_serves_premarket_but_stale_catalog_needs_real_
         book.require_coverage(
             "000001", date(2026, 9, 24), date(2026, 9, 29), later + timedelta(days=1)
         )
-        with pytest.raises(StateConflictError, match="覆盖不足"):
+        with pytest.raises(StateConflictError, match="复权数据未覆盖所选区间"):
             book.require_coverage(
                 "000001", date(2026, 9, 24), date(2026, 9, 30), later + timedelta(days=2)
             )
