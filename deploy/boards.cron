@@ -1,0 +1,2 @@
+# 主机时区 Asia/Shanghai，按部署位置调整目录
+30 22 * * 1-5 cd /opt/easy_quant/deploy && flock -n .boards.lock docker compose exec -T worker uv run --project backend --no-sync python -m easy_quant.sync_boards

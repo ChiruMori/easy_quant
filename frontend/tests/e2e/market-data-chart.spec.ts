@@ -166,3 +166,36 @@ test("批量刷新停复牌状态后更新覆盖，无需拉取日线", async ({
   await expect(page.getByRole("table").getByText("已停牌")).toBeVisible()
   await expect(page.getByRole("button", { name: /更新至/ })).toHaveCount(0)
 })
+
+test("板块窄屏支持排序、指标切换和证券跳转", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  await login(page)
+  await page.route("**/market-data/boards/BK1130", (route) =>
+    route.fulfill({
+      json: {
+        data: {
+          name: "时空大数据",
+          kind: "概念",
+          members: [1, 2].map((i) => ({
+            symbol: "00000" + i,
+            name: "样本" + i,
+            industry: "软件",
+            updated: "2026-12-24",
+            day: "2026-12-23",
+            metrics: { "1": i * 5 },
+          })),
+        },
+      },
+    }),
+  )
+  await page.goto("/boards/BK1130")
+  await expect(page.locator("tbody tr").first()).toContainText("样本2")
+  await page.getByRole("button", { name: "1日 ↓" }).click()
+  await expect(page.locator("tbody tr").first()).toContainText("样本1")
+  await page.getByText("选择指标列", { exact: false }).click()
+  await page.getByLabel("VCS", { exact: false }).check()
+  await expect(page.getByRole("button", { name: "VCS" })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+  await page.getByText("样本1", { exact: false }).click()
+  await expect(page).toHaveURL(/instruments\/000001/)
+})

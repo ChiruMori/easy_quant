@@ -21,6 +21,7 @@ import {
 import { aggregateCandles, type CandlePeriod } from "../candles"
 import { FinancialReportsPanel } from "../components/financial-reports-panel"
 import { FundamentalsPanel } from "../components/fundamentals-panel"
+import { BoardTags } from "./board-page"
 
 const CandlestickChart = lazy(() =>
   import("../components/candlestick-chart").then((module) => ({
@@ -88,6 +89,7 @@ export function InstrumentDetailPage() {
               </Badge>
             )}
           </h1>
+          {!isIndex && !isEtf && <BoardTags symbol={symbol} />}
           {sector?.code && (
             <Link to={"/market?industry=" + encodeURIComponent(sector.code)}>
               <Badge>{sector.name}</Badge>
