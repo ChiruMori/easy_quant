@@ -27,8 +27,6 @@ function EquityResult({ job }: { job: JobRecord }) {
   const result = job.result_summary ?? {}
   const failed = Array.isArray(result.failed) ? result.failed.map(String) : []
   const reasons = result.failed_reasons as Record<string, string> | undefined
-  const gaps = Number(result.unresolved ?? 0)
-  const recent = result.recent_unresolved
   const waiting = job.status === "queued" && result.retry_symbol
   return (
     <div className="max-w-md min-w-56 space-y-1 text-sm break-words whitespace-normal">
@@ -37,14 +35,11 @@ function EquityResult({ job }: { job: JobRecord }) {
         {Number(result.added ?? 0)} 条
         {Number(result.recovered) > 0 && ` · 重试恢复 ${Number(result.recovered)} 只`}
       </p>
-      <p className="text-muted-foreground">
-        公告证据缺口 {gaps} 条
-        {typeof recent === "number" &&
-          gaps > 0 &&
-          `（近期 ${recent} 条，窗口外 ${gaps - recent} 条）`}
-        {Number(result.deferred) > 0 &&
-          ` · ${result.status === "running" ? "待检查" : "本轮未处理"} ${Number(result.deferred)} 只`}
-      </p>
+      {Number(result.deferred) > 0 && (
+        <p className="text-muted-foreground">
+          {result.status === "running" ? "待检查" : "本轮未处理"} {Number(result.deferred)} 只
+        </p>
+      )}
       {Boolean(waiting) && (
         <p role="status">
           {String(result.retry_symbol)} · {String(result.retry_reason)}，已安排第{" "}

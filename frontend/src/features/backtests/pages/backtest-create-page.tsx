@@ -4,6 +4,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom"
 
 import { ErrorState, LoadingState } from "@/components/app-shell"
 import { DatePicker } from "@/components/date-picker"
+import { MarketBasisNote } from "@/components/market-basis-note"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
@@ -57,6 +58,7 @@ export function BacktestCreatePage() {
           按需预热，动态历史与统计/EMA 默认读取此前 250 个交易日；策略源码可用 HISTORY_TRADING_DAYS
           显式设为 1 至 2500 日，回测整体日期范围不受此限制。
         </CardDescription>
+        <MarketBasisNote />
       </CardHeader>
       <form
         className="flex min-w-0 flex-col gap-5"

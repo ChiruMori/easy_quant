@@ -6,6 +6,7 @@ import subprocess
 import sys
 
 from easy_quant.application.ports.market_data import TransientEquityError
+from easy_quant.domain.market_data.indices import ETF_CATALOG
 from easy_quant.infrastructure.data_sources.request_budget import before_data_request
 
 PROGRAM = """
@@ -35,6 +36,9 @@ class CninfoEquitySource:
     def fetch(self, symbol: str) -> list[dict]:
         if len(symbol) != 6 or not symbol.isdigit():
             raise ValueError("权益资料只接受六位证券代码")
+        # 部署前已排队的 ETF 也不占用个股接口预算。
+        if symbol in ETF_CATALOG:
+            return []
         before_data_request()
         environment = {
             key: value

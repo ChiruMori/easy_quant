@@ -505,7 +505,7 @@ function SourcesPage() {
           </div>
           <div>
             <strong>巨潮资讯</strong>
-            <p>通过 AKShare 补查权益实施公告，空记录保留为证据缺口。</p>
+            <p>通过 AKShare 补查个股分红实施公告，不查询 ETF。</p>
           </div>
           <div>
             <strong>东方财富板块</strong>

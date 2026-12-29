@@ -104,6 +104,7 @@ test("因子—策略保存运行—回测—实盘的真实前后端旅程", as
   await page.getByLabel("基准", { exact: true }).fill("000300")
   await page.getByRole("button", { name: "开始回测" }).click()
   await expect(page.getByRole("heading", { name: "回测详情" })).toBeVisible()
+  await expect(page.getByText("权益与收益风险")).toBeVisible()
   await expect(page.getByText(/状态：已完成/)).toBeVisible({ timeout: 30000 })
   await expect(page.getByText("平均耗时（秒）", { exact: true })).toBeVisible()
   await expect(page.getByText(/基准：沪深300/)).toBeVisible()

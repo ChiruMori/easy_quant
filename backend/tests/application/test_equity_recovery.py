@@ -219,18 +219,27 @@ def test_cninfo_child_only_accepts_confirmed_empty_response(monkeypatch, capsys,
     assert capsys.readouterr().out.strip() == ("[]" if empty else "")
 
 
-def test_three_empty_etfs_do_not_stop_following_security(monkeypatch):
+def test_etfs_do_not_consume_stock_request_budget(monkeypatch):
     handler, job, store, _ = setup_job(
         *(publication(s, "2026-09-22") for s in ("159919", "159922", "513820", "600000"))
     )
-    monkeypatch.setattr(
-        cninfo_actions.subprocess,
-        "run",
-        Mock(return_value=subprocess.CompletedProcess([], 0, b"[]", b"")),
-    )
-    for _step in range(3):
-        assert isinstance(handler(job), JobContinuation)
+    fetch = Mock(return_value=subprocess.CompletedProcess([], 0, b"[]", b""))
+    monkeypatch.setattr(cninfo_actions.subprocess, "run", fetch)
     result = handler(job)
     assert isinstance(result, dict)
-    assert result["completed"] == result["unresolved"] == 4
-    assert not result["failed"] and not store.list_records("corporate-actions")
+    assert result["completed"] == result["total"] == result["unresolved"] == 1
+    assert result["status"] == "succeeded" and not result["failed"]
+    assert [call.args[0][-1] for call in fetch.call_args_list] == ["600000"]
+    assert not store.list_records("corporate-actions")
+    assert not store.list_records("tdx-equity-checks", "159919")
+
+
+def test_etf_only_and_legacy_requests_skip_cninfo(monkeypatch):
+    handler, job, _, _ = setup_job(publication("510880", "2026-09-22"))
+    budget = Mock()
+    monkeypatch.setattr(cninfo_actions, "before_data_request", budget)
+    monkeypatch.setattr(cninfo_actions.subprocess, "run", Mock(side_effect=AssertionError()))
+    result = handler(job)
+    assert isinstance(result, dict) and result["total"] == 0
+    assert cninfo_actions.CninfoEquitySource().fetch("510880") == []
+    budget.assert_not_called()

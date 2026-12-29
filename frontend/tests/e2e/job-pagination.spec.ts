@@ -60,7 +60,8 @@ test("后台任务分页、刷新失败恢复及桌面和窄屏布局", async ({
   await expect(page.getByRole("row")).toHaveCount(6)
   await page.setViewportSize({ width: 360, height: 900 })
   await page.getByText("请求失败 1 只，展开查看原因").click()
-  await expect(page.getByText(/近期 0 条，窗口外 5 条/)).toBeVisible()
+  await expect(page.getByText(/公告证据缺口|窗口外/)).toHaveCount(0)
+  await expect(page.getByText("本轮未处理 69 只")).toBeVisible()
   await expect(page.getByText("000002 · 巨潮权益资料域名解析失败")).toBeVisible()
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
