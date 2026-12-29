@@ -180,6 +180,12 @@ describe("数据管理主旅程", () => {
         </MemoryRouter>
       </QueryClientProvider>,
     )
+    expect(screen.getByText("通达信")).toBeInTheDocument()
+    expect(screen.getByText("巨潮资讯")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: /查看通达信与巨潮/ })).toHaveAttribute(
+      "href",
+      "/admin/schedules",
+    )
     expect(screen.getByText("日线 K 线")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "数据维护" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "AKShare 已启用" })).toHaveAttribute(

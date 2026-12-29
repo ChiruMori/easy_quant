@@ -197,3 +197,40 @@ def test_retry_queue_survives_reload_and_does_not_block_healthy_symbol(monkeypat
     assert [call.args[0][-1] for call in fetch.call_args_list] == ["000001", "000002"] + [
         "000001"
     ] * 4
+
+
+@pytest.mark.parametrize("total,empty", [(0, True), (1, False)])
+def test_cninfo_child_only_accepts_confirmed_empty_response(monkeypatch, capsys, total, empty):
+    import sys
+
+    response = Mock()
+    response.json.return_value = {"resultcode": 200, "count": 0, "total": total, "records": []}
+    requests = SimpleNamespace(post=Mock(return_value=response))
+
+    def fetch(_symbol):
+        requests.post()
+        raise KeyError("实施方案公告日期")
+
+    monkeypatch.setitem(sys.modules, "requests", requests)
+    monkeypatch.setitem(sys.modules, "akshare", SimpleNamespace(stock_dividend_cninfo=fetch))
+    monkeypatch.setattr(sys, "argv", ["-c", "159919"])
+    with pytest.raises(SystemExit if empty else KeyError):
+        exec(cninfo_actions.PROGRAM, {})
+    assert capsys.readouterr().out.strip() == ("[]" if empty else "")
+
+
+def test_three_empty_etfs_do_not_stop_following_security(monkeypatch):
+    handler, job, store, _ = setup_job(
+        *(publication(s, "2026-09-22") for s in ("159919", "159922", "513820", "600000"))
+    )
+    monkeypatch.setattr(
+        cninfo_actions.subprocess,
+        "run",
+        Mock(return_value=subprocess.CompletedProcess([], 0, b"[]", b"")),
+    )
+    for _step in range(3):
+        assert isinstance(handler(job), JobContinuation)
+    result = handler(job)
+    assert isinstance(result, dict)
+    assert result["completed"] == result["unresolved"] == 4
+    assert not result["failed"] and not store.list_records("corporate-actions")

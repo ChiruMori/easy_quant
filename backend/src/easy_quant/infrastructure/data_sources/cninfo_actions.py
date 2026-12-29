@@ -10,7 +10,22 @@ from easy_quant.infrastructure.data_sources.request_budget import before_data_re
 
 PROGRAM = """
 import akshare as ak
+import requests
 import sys
+
+# 仅在本次隔离进程内检查原始结果。AKShare 在空表上访问公告列会抛 KeyError。
+post = requests.post
+def checked_post(*args, **kwargs):
+    response = post(*args, **kwargs)
+    response.raise_for_status()
+    data = response.json()
+    if (data.get("resultcode") in (200, "200") and data.get("records") == []
+            and str(data.get("total")) == "0" and str(data.get("count")) == "0"):
+        print("[]")
+        raise SystemExit(0)
+    return response
+
+requests.post = checked_post
 frame = ak.stock_dividend_cninfo(sys.argv[1])
 print(frame.to_json(orient='records',date_format='iso',force_ascii=True))
 """
