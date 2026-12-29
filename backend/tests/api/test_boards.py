@@ -136,3 +136,51 @@ def test_publish_replaces_tags_only_after_complete_collection(monkeypatch):
     with pytest.raises(ValueError, match="分页"):
         sync_boards.main()
     assert store.list_records("board-members", "000001") == rows
+
+
+def test_board_members_only_from_visible_snapshot():
+    from easy_quant.application.services.strategy_validation import extract_factor_dependencies
+    from easy_quant.strategy_api.context import RuntimeContext
+
+    assert extract_factor_dependencies('stocks = context.board_members("BK1130")') == {
+        "board-members"
+    }
+    now = datetime(2026, 12, 1, tzinfo=UTC)
+
+    def row(offset, code):
+        return {
+            "available_at": (now + timedelta(days=offset)).isoformat(),
+            "tags": [{"code": code}],
+        }
+
+    ctx = RuntimeContext(
+        {
+            "decision_at": now.isoformat(),
+            "records": {
+                "board-members": {
+                    "000001": [row(0, "BK1130")],
+                    "000002": [row(1, "BK1130")],
+                    "000003": [row(-1, "BK1130"), row(0, "BK2")],
+                }
+            },
+        }
+    )
+    assert ctx.board_members("BK1130") == ["000001"]
+    assert ctx.board_members("BK0") == []
+
+
+def test_industry_includes_only_first_ten_tags():
+    app = make_test_container(initialize_admin=True)
+    client, _ = authenticated(app)
+    row = dict(
+        symbol="000001",
+        record_key="000001",
+        available_at=app.authentication.clock.now().isoformat(),
+    )
+    app.market_data.upsert_records(
+        "sw-industry-memberships", [dict(**row, industry_code="ABC", industry_name="行业")]
+    )
+    tags = [{"code": f"BK{i}", "name": "测试"} for i in range(12)]
+    app.market_data.upsert_records("board-members", [dict(**row, tags=tags)])
+    data = client.get("/api/v1/market-data/industries?industry=ABC").get_json()["data"]
+    assert data["000001"]["tags"] == tags[:10] and data["000001"]["extra"] == 2

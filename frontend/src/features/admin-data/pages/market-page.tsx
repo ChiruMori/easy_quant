@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Link, useSearchParams } from "react-router-dom"
 
 import { PageHeader } from "@/components/page-header"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -108,7 +109,7 @@ export function MarketPage() {
   const stock = tab === "stocks",
     search = params.get("search") ?? ""
   const industry = params.get("industry")
-  const industries = useIndustries(stock || !!industry)
+  const industries = useIndustries(stock || !!industry, industry)
   const query = new URLSearchParams({
     search,
     instrument_type: "stock",
@@ -204,7 +205,14 @@ export function MarketPage() {
           </form>
         </>
       )}
-      {industries.error && stock && <p role="alert">行业数据暂不可用</p>}
+      {industries.error && stock && (
+        <p role="alert">
+          行业数据暂不可用{" "}
+          <Button variant="outline" onClick={() => industries.refetch()}>
+            重试
+          </Button>
+        </p>
+      )}
       {result.isError ? (
         <p role="alert">
           列表读取失败 <Button onClick={() => result.refetch()}>重试</Button>
@@ -221,6 +229,7 @@ export function MarketPage() {
                 <TableRow>
                   <TableHead>代码 · 名称</TableHead>
                   {stock && <TableHead>申万行业</TableHead>}
+                  {industry && <TableHead>行业与概念</TableHead>}
                   {!industry && (
                     <>
                       <TableHead>最近交易日</TableHead>
@@ -260,6 +269,30 @@ export function MarketPage() {
                           ) : (
                             "—"
                           )}
+                        </TableCell>
+                      )}
+                      {industry && (
+                        <TableCell className="whitespace-normal">
+                          <div className="flex min-w-52 flex-wrap gap-1">
+                            {sector?.tags?.length
+                              ? sector.tags.map((tag) => (
+                                  <Link key={tag.code} to={"/boards/" + tag.code} title={tag.kind}>
+                                    <Badge variant="secondary" className="hover:bg-accent">
+                                      {tag.name}
+                                    </Badge>
+                                  </Link>
+                                ))
+                              : "—"}
+                            {!!sector?.extra && (
+                              <Link
+                                to={"/instruments/" + r.symbol}
+                                state={{ from: "/market?" + params }}
+                                aria-label={"查看其余 " + sector.extra + " 个板块"}
+                              >
+                                <Badge variant="outline">+{sector.extra}</Badge>
+                              </Link>
+                            )}
+                          </div>
                         </TableCell>
                       )}
                       {!industry && (

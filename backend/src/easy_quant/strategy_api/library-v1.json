@@ -30,6 +30,16 @@
     "runtime": "三个运行时一致。停牌和退市标的按平台规则排除。"
   },
   {
+    "key": "board_members",
+    "name": "东方财富板块成分",
+    "signature": "context.board_members(code)",
+    "description": "读取决策时点可见的行业或概念成分，按证券代码排序。",
+    "parameters": "code 为东方财富板块代码。",
+    "output": "list[str]",
+    "example": "stocks = context.board_members('BK1130')",
+    "runtime": "仅保留最新快照。决策时点早于快照时没有可见成员，不使用当前成分回填历史。"
+  },
+  {
     "key": "securities",
     "name": "申万一级行业股票池",
     "signature": "context.securities(industry=None)",

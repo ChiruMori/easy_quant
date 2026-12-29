@@ -199,6 +199,18 @@ class RuntimeContext:
             self._factor_context.as_of,
         )
 
+    def board_members(self, code: str) -> list[str]:
+        """取决策时点可见的最新板块成员，不将当前分类回填至历史。"""
+        members = []
+        for symbol in self.data.get("records", {}).get("board-members", {}):
+            rows = self._factor_context.read("board-members", symbol)
+            if not rows:
+                continue
+            tags = rows[-1].get("tags")
+            if isinstance(tags, list) and any(t["code"] == code for t in tags):
+                members.append(symbol)
+        return sorted(members)
+
     def securities(self, industry: str | None = None) -> list[str]:
         if industry is None:
             return self.universe()

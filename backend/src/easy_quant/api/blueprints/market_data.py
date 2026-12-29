@@ -285,6 +285,14 @@ def industries():
         key = str(item["symbol"])
         if key in latest:
             latest[key]["security"] = item.get("name", "")
+    industry = request.args.get("industry")
+    if industry:
+        latest = {s: row for s, row in latest.items() if row["code"] == industry}
+        for row in store.list_records("board-members", as_of=now):
+            symbol = row["symbol"]
+            if symbol in latest:
+                latest[symbol]["tags"] = row["tags"][:10]
+                latest[symbol]["extra"] = max(0, len(row["tags"]) - 10)
     return success(latest)
 
 

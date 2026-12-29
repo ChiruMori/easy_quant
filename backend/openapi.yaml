@@ -15,7 +15,7 @@
     "/market-data/etfs": {"get": {"operationId": "market_etfs", "summary": "ETF 目录", "responses": {"200": {"description": "ETF 目录"}}, "description": "last_close 和 previous_close 为最近两条日线收盘价，缺失返回 null。 仅返回前 20 条，不返回总数或游标。", "parameters": [{"name": "search", "in": "query", "description": "代码或名称", "schema": {"type": "string"}}]}},
     "/market-data/boards/{code}": {"get":{"operationId":"market_board","parameters":[{"name":"code","in":"path","required":true,"schema":{"type":"string"}}],"responses":{"200":{"description":"板块及成分指标"}}}},
     "/market-data/board-tags/{symbol}": {"get":{"operationId":"market_board_tags","parameters":[{"name":"symbol","in":"path","required":true,"schema":{"type":"string"}}],"responses":{"200":{"description":"证券行业与概念"}}}},
-    "/market-data/industries": {"get": {"operationId": "market_industries", "summary": "申万行业快照", "responses": {"200": {"description": "申万行业快照"}}}},
+    "/market-data/industries": {"get": {"operationId": "market_industries", "parameters": [{"name":"industry","in":"query","schema":{"type":"string"},"description":"按申万行业筛选并附加前十个板块标签及其余数量"}], "summary": "申万行业快照", "responses": {"200": {"description": "申万行业快照"}}}},
     "/market-data/overview": {"get": {"operationId": "market_overview", "summary": "市场概览", "responses": {"200": {"description": "市场概览"}}, "description": "refresh_after 指距下一次刷新剩余秒数。"}},
 
     "/live-instances/{instance_id}/corporate-actions": {

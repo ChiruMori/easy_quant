@@ -182,7 +182,17 @@ test("板块窄屏支持排序、指标切换和证券跳转", async ({ page }) 
             industry: "软件",
             updated: "2026-12-24",
             day: "2026-12-23",
-            metrics: { "1": i * 5 },
+            metrics: {
+              "1": i * 5,
+              "5": 3.39,
+              "10": 2.37,
+              "20": 2.03,
+              "30": 0.62,
+              CS: 0.8,
+              SM: 1.38,
+              ML: 1.11,
+              bias: 2.2,
+            },
           })),
         },
       },
@@ -193,9 +203,41 @@ test("板块窄屏支持排序、指标切换和证券跳转", async ({ page }) 
   await page.getByRole("button", { name: "1日 ↓" }).click()
   await expect(page.locator("tbody tr").first()).toContainText("样本1")
   await page.getByText("选择指标列", { exact: false }).click()
-  await page.getByLabel("VCS", { exact: false }).check()
-  await expect(page.getByRole("button", { name: "VCS" })).toBeVisible()
+  await page.getByText("策略示例").click()
+  await expect(page.locator("pre")).toHaveText('stocks = context.board_members("BK1130")')
+  await page.getByRole("button", { name: "VCS计算规则" }).hover()
+  await expect(page.getByRole("tooltip")).toContainText("5 日均量")
+  await page.getByRole("checkbox", { name: "VCS" }).check()
+  await expect(page.getByRole("button", { name: "VCS", exact: true })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
   await page.getByText("样本1", { exact: false }).click()
+  await expect(page).toHaveURL(/instruments\/000001/)
+})
+
+test("申万列表展示十个标签并由余数进入个股", async ({ page }) => {
+  await login(page)
+  await page.route("**/market-data/industries?industry=801010", (route) =>
+    route.fulfill({
+      json: {
+        data: {
+          "000001": {
+            name: "农业",
+            code: "801010",
+            security: "样本",
+            extra: 2,
+            tags: Array.from({ length: 10 }, (_, i) => ({
+              name: "板块" + i,
+              code: "BK" + i,
+              kind: "概念",
+            })),
+          },
+        },
+      },
+    }),
+  )
+  await page.goto("/market?industry=801010")
+  await expect(page.locator('tbody a[href^="/boards/"]')).toHaveCount(10)
+  await expect(page.getByRole("link", { name: "板块0" })).toHaveAttribute("href", "/boards/BK0")
+  await page.getByText("+2", { exact: true }).click()
   await expect(page).toHaveURL(/instruments\/000001/)
 })
