@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from easy_quant.domain.market_data.boards import metrics
-from easy_quant.sync_boards import listing
+from easy_quant.sync_boards import collect
 from tests.api.test_strategy_library import authenticated
 from tests.fakes.platform import make_test_container
 
@@ -29,13 +29,44 @@ def test_market_dates_and_future():
     assert stats["000001"]["RPS"] == 100
 
 
+def page_data(page, kind):
+    return {
+        "result": {
+            "count": 3,
+            "pages": 3,
+            "data": [
+                dict(
+                    SECURITY_CODE="000001",
+                    NEW_BOARD_CODE=f"BK{page}",
+                    BOARD_NAME="样本",
+                    BOARD_TYPE=kind,
+                )
+            ],
+        }
+    }
+
+
 def test_repeated_page_rejected():
     class Client:
         def get_json(self, path, params):
-            return {"data": {"total": 2, "diff": [{"f12": "BK001", "f14": "软件"}]}}
+            return page_data(1, "行业")
 
     with pytest.raises(ValueError, match="重复"):
-        listing(Client(), "test")
+        collect(Client())
+
+
+def test_non_stock_f10_rows_count_for_pagination_only():
+    class Client:
+        def get_json(self, path, params):
+            page = params["pageNumber"]
+            result = page_data(page, "行业")
+            if page == 2:
+                result["result"]["data"][0]["SECURITY_CODE"] = "A19082"
+            return result
+
+    groups = collect(Client())
+    assert list(groups) == ["000001"]
+    assert len(groups["000001"]) == 2
 
 
 def test_board_membership():
@@ -90,13 +121,12 @@ def test_publish_replaces_tags_only_after_complete_collection(monkeypatch):
             pass
 
         def get_json(self, path, params):
-            scope = params["fs"]
-            if self.broken and scope.startswith("b:BK2"):
-                return {"data": None}
-            code = "000001" if scope.startswith("b:") else "BK1" if "t:2" in scope else "BK2"
-            return {"data": {"total": 1, "diff": [{"f12": code, "f14": "样本"}]}}
+            page = params["pageNumber"]
+            if self.broken and page == 2:
+                return {"result": None}
+            return page_data(page, ["行业", None, "板块"][page - 1])
 
-    monkeypatch.setattr(sync_boards, "EastMoneyClient", Source)
+    monkeypatch.setattr(sync_boards, "PacedClient", Source)
     sync_boards.main()
     sync_boards.main()
     rows = store.list_records("board-members", "000001")
