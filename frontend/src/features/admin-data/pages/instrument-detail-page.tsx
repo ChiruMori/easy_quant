@@ -4,6 +4,7 @@ import { Link, useLocation, useParams } from "react-router-dom"
 
 import { ErrorState, LoadingState } from "@/components/app-shell"
 import { DatePicker } from "@/components/date-picker"
+import { EquityRiskNote } from "@/components/market-basis-note"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -21,6 +22,7 @@ import {
 import { aggregateCandles, type CandlePeriod } from "../candles"
 import { FinancialReportsPanel } from "../components/financial-reports-panel"
 import { FundamentalsPanel } from "../components/fundamentals-panel"
+import { BoardTags } from "./board-page"
 
 const CandlestickChart = lazy(() =>
   import("../components/candlestick-chart").then((module) => ({
@@ -88,6 +90,7 @@ export function InstrumentDetailPage() {
               </Badge>
             )}
           </h1>
+          {!isIndex && !isEtf && <BoardTags symbol={symbol} />}
           {sector?.code && (
             <Link to={"/market?industry=" + encodeURIComponent(sector.code)}>
               <Badge>{sector.name}</Badge>
@@ -187,16 +190,19 @@ export function InstrumentDetailPage() {
                     平台复权数据覆盖 {coverage.start} 至 {coverage.end}，共 {coverage.events}{" "}
                     个价格事件。
                     {coverage.issues > 0 &&
-                      `有 ${coverage.issues} 项待核实，暂时无法查看涉及这些日期的复权行情。`}
+                      `有 ${coverage.issues} 项价格数据不完整，暂时无法查看涉及这些日期的复权行情。`}
                   </p>
                 ) : (
                   <p>
-                    暂无可核验的复权资料，仅显示原价。拆分或分红可能导致价格跳变，请勿直接据此判断亏损。
+                    暂无可用的复权资料，仅显示原价。拆分或分红可能导致价格跳变，请勿直接据此判断亏损。
                   </p>
                 )}
-                <p>
-                  复权价格仅用于研究。份额拆分、分红到账等实际权益需要另行确认，持仓缺少权益资料时会停止相关处理。
-                </p>
+                <EquityRiskNote />
+              </div>
+            )}
+            {!isIndex && !isEtf && (
+              <div className="text-xs leading-5 text-muted-foreground">
+                <EquityRiskNote />
               </div>
             )}
             {adjustable && (

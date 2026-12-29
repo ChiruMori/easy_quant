@@ -4,6 +4,7 @@ import { createBrowserRouter, Navigate, RouterProvider, useParams } from "react-
 import { ErrorState, LoadingState } from "@/components/app-shell"
 import { Button } from "@/components/ui/button"
 import { AcquisitionsPage } from "@/features/admin-data/pages/acquisitions-page"
+import { BoardPage } from "@/features/admin-data/pages/board-page"
 import { DatasetsPage } from "@/features/admin-data/pages/datasets-page"
 import { ImportPage } from "@/features/admin-data/pages/import-page"
 import { InstrumentDetailPage } from "@/features/admin-data/pages/instrument-detail-page"
@@ -96,6 +97,7 @@ const router = createBrowserRouter([
       { path: "backtests/:runId", element: <BacktestDetailRoute /> },
       { path: "live", element: <LiveListPage /> },
       { path: "live/:instanceId", element: <LiveDetailRoute /> },
+      { path: "boards/:code", element: <BoardPage /> },
       { path: "market", element: <MarketPage /> },
       { path: "instruments/:symbol", element: <InstrumentDetailPage /> },
       { path: "notifications", element: <NotificationSettingsPage /> },

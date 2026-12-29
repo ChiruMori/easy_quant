@@ -449,7 +449,7 @@ function SourcesPage() {
     <div className="flex min-w-0 flex-col gap-5">
       <PageHeader
         title="数据源管理"
-        description="点击来源切换启停，立即保存。统计按数据集累计，缓存命中不计入调用。"
+        description="点击可配置来源切换启停，立即保存。统计按数据集累计，缓存命中不计入调用。"
         actions={
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -493,6 +493,29 @@ function SourcesPage() {
           </DropdownMenu>
         }
       />
+      <Card className="gap-3 py-4">
+        <CardHeader>
+          <CardTitle>专项数据来源</CardTitle>
+          <CardDescription>以下来源由独立任务使用，不受下方数据集开关控制。</CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-3 text-sm md:grid-cols-3">
+          <div>
+            <strong>通达信</strong>
+            <p>沪深京日线与 GBBQ 复权事件</p>
+          </div>
+          <div>
+            <strong>巨潮资讯</strong>
+            <p>通过 AKShare 补查个股分红实施公告，不查询 ETF。</p>
+          </div>
+          <div>
+            <strong>东方财富板块</strong>
+            <p>行业、概念与成分股，由服务器定时任务刷新。</p>
+          </div>
+          <Link className="text-primary md:col-span-3" to="/admin/schedules">
+            查看通达信与巨潮任务计划 →
+          </Link>
+        </CardContent>
+      </Card>
       <aside
         id="sources"
         aria-label="数据来源"

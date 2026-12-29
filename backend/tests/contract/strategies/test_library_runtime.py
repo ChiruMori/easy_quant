@@ -250,3 +250,24 @@ def test_future_finance_is_hidden_and_history_is_sorted():
         Decimal(10),
         Decimal(12),
     ]
+
+
+def test_board_example_in_restricted_runtime(fixed_now):
+    source = """def before_market(context, parameters):
+    stocks = context.board_members("BK1130")
+    print(stocks)
+    return []
+"""
+    data = {
+        "decision_at": fixed_now.isoformat(),
+        "records": {
+            "board-members": {
+                "000001": [{"available_at": fixed_now.isoformat(), "tags": [{"code": "BK1130"}]}]
+            }
+        },
+    }
+    run = SubprocessStrategyRunner().run(
+        StrategyVersion("v", "s", 1, source, "h", fixed_now), {}, data
+    )
+    assert run.status is StrategyRunStatus.SUCCEEDED
+    assert run.stdout.strip() == "['000001']"

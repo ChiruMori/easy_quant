@@ -7,6 +7,7 @@ from easy_quant.application.ports.market_data import TransientEquityError
 from easy_quant.application.services.acquisition import AcquisitionFailed, _safe_source_error
 from easy_quant.application.services.tdx_equity_sync import enrich_tdx_equity, enrichment_priority
 from easy_quant.domain.market_data.corporate_actions import ZONE, day, number
+from easy_quant.domain.market_data.indices import ETF_CATALOG
 from easy_quant.domain.market_data.research_actions import TDX_PRICE_DATASET
 
 MAX_SYMBOLS = 12
@@ -19,6 +20,8 @@ def recent_evidence_symbols(store, now):
     today = now.astimezone(ZONE).date()
     candidates = []
     for publication in store.list_records(TDX_PRICE_DATASET):
+        if publication["symbol"] in ETF_CATALOG:
+            continue
         recent = {
             event["event_id"]: day(event["ex_date"])
             for event in publication["events"]
@@ -37,7 +40,7 @@ def recent_evidence_symbols(store, now):
 def _summary(state):
     pending = state["eligible"] - state["cursor"]
     return {
-        "status": "partial" if pending or state["failed"] or state["unresolved"] else "succeeded",
+        "status": "partial" if pending or state["failed"] else "succeeded",
         "completed": state["cursor"],
         "total": state["eligible"],
         "deferred": pending,

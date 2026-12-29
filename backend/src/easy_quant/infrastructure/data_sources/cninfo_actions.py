@@ -6,11 +6,27 @@ import subprocess
 import sys
 
 from easy_quant.application.ports.market_data import TransientEquityError
+from easy_quant.domain.market_data.indices import ETF_CATALOG
 from easy_quant.infrastructure.data_sources.request_budget import before_data_request
 
 PROGRAM = """
 import akshare as ak
+import requests
 import sys
+
+# 仅在本次隔离进程内检查原始结果。AKShare 在空表上访问公告列会抛 KeyError。
+post = requests.post
+def checked_post(*args, **kwargs):
+    response = post(*args, **kwargs)
+    response.raise_for_status()
+    data = response.json()
+    if (data.get("resultcode") in (200, "200") and data.get("records") == []
+            and str(data.get("total")) == "0" and str(data.get("count")) == "0"):
+        print("[]")
+        raise SystemExit(0)
+    return response
+
+requests.post = checked_post
 frame = ak.stock_dividend_cninfo(sys.argv[1])
 print(frame.to_json(orient='records',date_format='iso',force_ascii=True))
 """
@@ -20,6 +36,9 @@ class CninfoEquitySource:
     def fetch(self, symbol: str) -> list[dict]:
         if len(symbol) != 6 or not symbol.isdigit():
             raise ValueError("权益资料只接受六位证券代码")
+        # 部署前已排队的 ETF 也不占用个股接口预算。
+        if symbol in ETF_CATALOG:
+            return []
         before_data_request()
         environment = {
             key: value

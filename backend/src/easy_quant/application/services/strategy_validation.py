@@ -141,6 +141,7 @@ def extract_factor_dependencies(source_code: str) -> set[str]:
             # excludes inactive securities, so backtests must snapshot this dataset.
             "universe": {"security-status"},
             "security_info": {"security-status", "sw-industry-memberships"},
+            "board_members": {"board-members"},
             "securities": {"sw-industry-memberships", "security-status"},
             "financials": {"financial-indicators"},
             "valuation": {"market-values"},

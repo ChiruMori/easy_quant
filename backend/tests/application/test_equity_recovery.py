@@ -197,3 +197,49 @@ def test_retry_queue_survives_reload_and_does_not_block_healthy_symbol(monkeypat
     assert [call.args[0][-1] for call in fetch.call_args_list] == ["000001", "000002"] + [
         "000001"
     ] * 4
+
+
+@pytest.mark.parametrize("total,empty", [(0, True), (1, False)])
+def test_cninfo_child_only_accepts_confirmed_empty_response(monkeypatch, capsys, total, empty):
+    import sys
+
+    response = Mock()
+    response.json.return_value = {"resultcode": 200, "count": 0, "total": total, "records": []}
+    requests = SimpleNamespace(post=Mock(return_value=response))
+
+    def fetch(_symbol):
+        requests.post()
+        raise KeyError("实施方案公告日期")
+
+    monkeypatch.setitem(sys.modules, "requests", requests)
+    monkeypatch.setitem(sys.modules, "akshare", SimpleNamespace(stock_dividend_cninfo=fetch))
+    monkeypatch.setattr(sys, "argv", ["-c", "159919"])
+    with pytest.raises(SystemExit if empty else KeyError):
+        exec(cninfo_actions.PROGRAM, {})
+    assert capsys.readouterr().out.strip() == ("[]" if empty else "")
+
+
+def test_etfs_do_not_consume_stock_request_budget(monkeypatch):
+    handler, job, store, _ = setup_job(
+        *(publication(s, "2026-09-22") for s in ("159919", "159922", "513820", "600000"))
+    )
+    fetch = Mock(return_value=subprocess.CompletedProcess([], 0, b"[]", b""))
+    monkeypatch.setattr(cninfo_actions.subprocess, "run", fetch)
+    result = handler(job)
+    assert isinstance(result, dict)
+    assert result["completed"] == result["total"] == result["unresolved"] == 1
+    assert result["status"] == "succeeded" and not result["failed"]
+    assert [call.args[0][-1] for call in fetch.call_args_list] == ["600000"]
+    assert not store.list_records("corporate-actions")
+    assert not store.list_records("tdx-equity-checks", "159919")
+
+
+def test_etf_only_and_legacy_requests_skip_cninfo(monkeypatch):
+    handler, job, _, _ = setup_job(publication("510880", "2026-09-22"))
+    budget = Mock()
+    monkeypatch.setattr(cninfo_actions, "before_data_request", budget)
+    monkeypatch.setattr(cninfo_actions.subprocess, "run", Mock(side_effect=AssertionError()))
+    result = handler(job)
+    assert isinstance(result, dict) and result["total"] == 0
+    assert cninfo_actions.CninfoEquitySource().fetch("510880") == []
+    budget.assert_not_called()

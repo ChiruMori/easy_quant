@@ -59,7 +59,7 @@ it("加载失败显示错误并可重试，空列表不显示分页", async () =
   expect(screen.queryByRole("navigation", { name: "后台任务分页" })).not.toBeInTheDocument()
 })
 
-it("权益任务区分网络重试、窗口外证据缺口与旧任务的最终失败", async () => {
+it("权益任务显示网络重试与失败，不将公告缺口展示为待办", async () => {
   const job = {
     job_type: "tdx-equity-enrichment",
     available_at: "2026-09-29T08:00:00Z",
@@ -118,8 +118,8 @@ it("权益任务区分网络重试、窗口外证据缺口与旧任务的最终�
   expect(await screen.findByText(/000001 .*已安排第 1 \/ 3 次重试（间隔 15 秒）/)).toBeVisible()
   expect(screen.getByText(/待检查 1 只/)).toBeVisible()
   expect(screen.getByText(/重试恢复 1 只/)).toBeVisible()
-  expect(screen.getByText(/近期 0 条，窗口外 5 条/)).toBeVisible()
-  expect(screen.getByText(/公告证据缺口 4 条 · 本轮未处理 69 只/)).toBeVisible()
+  expect(screen.queryByText(/公告证据缺口|窗口外/)).not.toBeInTheDocument()
+  expect(screen.getByText(/本轮未处理 69 只/)).toBeVisible()
   fireEvent.click(screen.getByText(/请求失败 1 只，展开查看原因/))
   expect(screen.getByText("000002 · 巨潮权益资料域名解析失败")).toBeVisible()
   expect(screen.getByText("部分证券权益资料请求失败")).toBeVisible()

@@ -285,6 +285,14 @@ def industries():
         key = str(item["symbol"])
         if key in latest:
             latest[key]["security"] = item.get("name", "")
+    industry = request.args.get("industry")
+    if industry:
+        latest = {s: row for s, row in latest.items() if row["code"] == industry}
+        for row in store.list_records("board-members", as_of=now):
+            symbol = row["symbol"]
+            if symbol in latest:
+                latest[symbol]["tags"] = row["tags"][:10]
+                latest[symbol]["extra"] = max(0, len(row["tags"]) - 10)
     return success(latest)
 
 
@@ -306,3 +314,38 @@ def overview():
     if not snapshot:
         raise ValidationError("行情暂不可用")
     return success(snapshot)
+
+
+@blueprint.get("/board-tags/<symbol>")
+@require_user
+def board_tags(symbol):
+    app = get_container()
+    rows = app.market_data.list_records(
+        "board-members", symbol, as_of=app.authentication.clock.now()
+    )
+    return success(rows[0]["tags"] if rows else [])
+
+
+@blueprint.get("/boards/<code>")
+@require_user
+def board_detail(code):
+    app = get_container()
+    members = []
+    board = None
+    for row in app.market_data.list_records("board-members", as_of=app.authentication.clock.now()):
+        tag = next((t for t in row["tags"] if t["code"] == code), None)
+        if tag:
+            board = tag
+            members.append(
+                dict(
+                    symbol=row["symbol"],
+                    name=row["name"],
+                    industry="、".join(t["name"] for t in row["tags"] if t["kind"] == "行业"),
+                    metrics=row["metrics"],
+                    day=row["day"],
+                    updated=row["available_at"],
+                )
+            )
+    if not board:
+        raise ValidationError("板块暂无可用成分")
+    return success(dict(**board, members=members))

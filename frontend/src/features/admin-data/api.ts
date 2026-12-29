@@ -161,13 +161,22 @@ export const listIndices = (page = 1, search = "", etf = false) =>
     "/admin/market-data/indices?" +
       new URLSearchParams({ page: String(page), search, instrument_type: etf ? "etf" : "index" }),
   )
-export function useIndustries(enabled = true) {
+export function useIndustries(enabled = true, industry?: string | null) {
   return useQuery({
-    queryKey: ["market-industries"],
+    queryKey: ["market-industries", industry ?? null],
     queryFn: () =>
-      apiRequest<Record<string, { name: string; code: string; security: string }>>(
-        "/market-data/industries",
-      ),
+      apiRequest<
+        Record<
+          string,
+          {
+            name: string
+            code: string
+            security: string
+            tags?: { name: string; code: string; kind: string }[]
+            extra?: number
+          }
+        >
+      >("/market-data/industries" + (industry ? "?industry=" + encodeURIComponent(industry) : "")),
     staleTime: 300000,
     enabled,
   })

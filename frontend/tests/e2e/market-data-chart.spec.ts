@@ -82,6 +82,7 @@ test("股票详情可切换日周月 K 线", async ({ page }) => {
   await page.getByRole("button", { name: "确认导入" }).click()
   await expect(page.getByText(/已导入/)).toBeVisible()
   await page.goto("/admin/data/instruments/000001")
+  await expect(page.getByText(/分红或份额变动缺少实施公告/)).toBeVisible()
   // CSV 未声明复权口径时只浏览原价；不把未知口径默认为可研究的前复权。
   await page.getByRole("tab", { name: "不复权", exact: true }).click()
   await expect(page.getByRole("img", { name: "可缩放和拖动的 K 线图" })).toBeVisible()
@@ -165,4 +166,79 @@ test("批量刷新停复牌状态后更新覆盖，无需拉取日线", async ({
   await expect(page.getByText(/已确认 1 只股票整日停牌/)).toBeVisible()
   await expect(page.getByRole("table").getByText("已停牌")).toBeVisible()
   await expect(page.getByRole("button", { name: /更新至/ })).toHaveCount(0)
+})
+
+test("板块窄屏支持排序、指标切换和证券跳转", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  await login(page)
+  await page.route("**/market-data/boards/BK1130", (route) =>
+    route.fulfill({
+      json: {
+        data: {
+          name: "时空大数据",
+          kind: "概念",
+          members: [1, 2].map((i) => ({
+            symbol: "00000" + i,
+            name: "样本" + i,
+            industry: "软件",
+            updated: "2026-12-24",
+            day: "2026-12-23",
+            metrics: {
+              "1": i * 5,
+              "5": 3.39,
+              "10": 2.37,
+              "20": 2.03,
+              "30": 0.62,
+              CS: 0.8,
+              SM: 1.38,
+              ML: 1.11,
+              bias: 2.2,
+            },
+          })),
+        },
+      },
+    }),
+  )
+  await page.goto("/boards/BK1130")
+  await expect(page.locator("tbody tr").first()).toContainText("样本2")
+  await page.getByRole("button", { name: "1日 ↓" }).click()
+  await expect(page.locator("tbody tr").first()).toContainText("样本1")
+  await page.getByText("选择指标列", { exact: false }).click()
+  await page.getByText("策略示例").click()
+  await expect(page.locator("pre")).toHaveText('stocks = context.board_members("BK1130")')
+  await page.getByRole("button", { name: "VCS计算规则" }).hover()
+  await expect(page.getByRole("tooltip")).toContainText("5 日均量")
+  await page.getByRole("checkbox", { name: "VCS" }).check()
+  await expect(page.getByRole("button", { name: "VCS", exact: true })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+  await page.getByText("样本1", { exact: false }).click()
+  await expect(page).toHaveURL(/instruments\/000001/)
+})
+
+test("申万列表展示十个标签并由余数进入个股", async ({ page }) => {
+  await login(page)
+  await page.route("**/market-data/industries?industry=801010", (route) =>
+    route.fulfill({
+      json: {
+        data: {
+          "000001": {
+            name: "农业",
+            code: "801010",
+            security: "样本",
+            extra: 2,
+            tags: Array.from({ length: 10 }, (_, i) => ({
+              name: "板块" + i,
+              code: "BK" + i,
+              kind: "概念",
+            })),
+          },
+        },
+      },
+    }),
+  )
+  await page.goto("/market?industry=801010")
+  await expect(page.locator('tbody a[href^="/boards/"]')).toHaveCount(10)
+  await expect(page.getByRole("link", { name: "板块0" })).toHaveAttribute("href", "/boards/BK0")
+  await page.getByText("+2", { exact: true }).click()
+  await expect(page).toHaveURL(/instruments\/000001/)
 })
