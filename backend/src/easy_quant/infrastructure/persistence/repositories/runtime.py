@@ -562,6 +562,11 @@ class InMemoryMarketDataStore:
                 result.setdefault(str(row["symbol"]), []).append(row)
         return result
 
+    def remove_watch_records(self, dataset, keys):
+        if dataset.startswith("watch-"):
+            for key in keys:
+                self.market_records.pop((dataset, key), None)
+
     def list_records(
         self,
         dataset_key: str,
@@ -1498,6 +1503,15 @@ class SqlAlchemyMarketDataStore:
                 row["available_at"] = row["available_at"].isoformat()
                 result.setdefault(str(row["symbol"]), []).append(row)
         return result
+
+    def remove_watch_records(self, dataset, keys):
+        if keys and dataset.startswith("watch-"):
+            self.session.execute(
+                delete(JsonMarketRecordModel).where(
+                    JsonMarketRecordModel.dataset_key == dataset,
+                    JsonMarketRecordModel.record_key.in_(keys),
+                )
+            )
 
     def list_records(
         self,

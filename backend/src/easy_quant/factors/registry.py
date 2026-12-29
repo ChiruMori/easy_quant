@@ -109,4 +109,52 @@ def build_default_registry() -> FactorRegistry:
         )
     for definition in definitions():
         registry.register(definition)
+    for signal in signal_definitions():
+        registry.register(signal)
     return registry
+
+
+def signal_definitions():
+    from easy_quant.domain.market_data.watch import SIGNALS, patterns
+
+    def evaluator(field, window, dataset):
+        def evaluate(context, parameters):
+            rows = context.read(dataset, str(parameters["symbol"]))
+            unavailable = {"available": False, "required": window, "actual": len(rows)}
+            if len(rows) < window:
+                return unavailable
+            if dataset == "board-members":
+                value = max(rows, key=lambda row: row["available_at"])["metrics"].get(field)
+            else:
+                try:
+                    bars = [
+                        tuple(float(row[k]) for k in ("close", "high", "low", "volume"))
+                        for row in sorted(rows, key=lambda row: row["trading_day"])[-window:]
+                    ]
+                except (KeyError, ValueError, TypeError):
+                    return unavailable
+                if any(min(bar[:3]) <= 0 for bar in bars):
+                    return unavailable
+                value = patterns(bars).get(field)
+            return unavailable if value is None else {"available": True, "value": value}
+
+        return evaluate
+
+    for field, (window, desc) in {
+        **SIGNALS,
+        "RPS": (1, "决策时点可见的板块行情快照中20日涨幅全市场百分位，快照只保留最新一期"),
+    }.items():
+        dataset = "board-members" if field == "RPS" else "daily-bars"
+        key = f"technical.{field.lower()}"
+        yield FactorDefinition(
+            key,
+            field + " · " + desc,
+            "计算逻辑：" + desc + "。结果含义：形态满足返回1，否则返回0，连续指标返回原值。",
+            {"symbol": "证券代码"},
+            "指标值或数据不足说明",
+            f"factor('{key}', symbol='000001')",
+            "{'available': True, 'value': 1}",
+            evaluator(field, window, dataset),
+            datasets=(dataset,),
+            required_history=window,
+        )

@@ -111,11 +111,20 @@ function value(x: number | undefined, k: string) {
     </span>
   )
 }
-export function BoardPage() {
+export function BoardPage({ watch = false }: { watch?: boolean }) {
   const { code } = useParams()
   const q = useQuery({
-    queryKey: ["board", code],
-    queryFn: () => apiRequest<Tag & { members: Member[] }>("/market-data/boards/" + code),
+    queryKey: [watch ? "watch" : "board", code],
+    queryFn: () =>
+      apiRequest<
+        Tag & {
+          members: Member[]
+          description?: string
+          example?: string
+          show?: boolean
+          day?: string
+        }
+      >((watch ? "/market-data/watches/" : "/market-data/boards/") + code),
   })
   const [cols, setCols] = useState(["CS", "SM", "RPS", "RSI"])
   const [sort, setSort] = useState("1")
@@ -185,11 +194,15 @@ export function BoardPage() {
         description={`${kind} · ${code} · ${members.length} 只成分股`}
         actions={
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-            <span>行情 {members[0].day ?? "暂无"}</span>
-            <span>东方财富 · 成分更新 {members[0].updated.slice(0, 10)}</span>
+            <span>行情 {members[0]?.day ?? q.data.day ?? "暂无"}</span>
+            <span>
+              {watch ? "观测" : "东方财富"} · 更新 {members[0]?.updated.slice(0, 10) ?? "—"}
+            </span>
           </div>
         }
       />
+      {watch && <p className="break-words whitespace-pre-wrap">{q.data.description}</p>}
+      {watch && !members.length && <p>{q.data.day ? "本期无入选股票" : "等待首次执行"}</p>}
       <Card className="gap-0 overflow-hidden py-0">
         <div className="grid lg:grid-cols-[minmax(15rem,1fr)_2fr]">
           <div className="flex flex-col justify-center gap-4 border-b bg-muted/35 p-5 lg:border-r lg:border-b-0">
@@ -246,10 +259,12 @@ export function BoardPage() {
           <details className="min-w-0">
             <summary className="cursor-pointer text-primary">策略示例</summary>
             <pre className="my-2 rounded-md bg-muted p-3 text-xs break-all whitespace-pre-wrap">
-              stocks = context.board_members("{code}")
+              {watch ? q.data.example : `stocks = context.board_members("${code}")`}
             </pre>
             <p className="max-w-xl text-xs leading-5 text-muted-foreground">
-              板块成分随同步变化。仅保留最新快照，函数只读取决策时点可见的成分。将当前名单用于更早的回测会引入未来信息。
+              {watch
+                ? "观测结果仅展示，策略无法读取。"
+                : "板块成分随同步变化。仅保留最新快照，函数只读取决策时点可见的成分。将当前名单用于更早的回测会引入未来信息。"}
             </p>
           </details>
         </div>
@@ -283,6 +298,18 @@ export function BoardPage() {
         <TableHeader>
           <TableRow>
             <TableHead>证券</TableHead>
+            {q.data.show && (
+              <TableHead>
+                <button
+                  onClick={() => {
+                    setSort("watch")
+                    setOrder(sort === "watch" ? -order : -1)
+                  }}
+                >
+                  指标值 ↕
+                </button>
+              </TableHead>
+            )}
             <TableHead>行业</TableHead>
             {[...periods, ...cols].map((k) => (
               <TableHead key={k} className="text-right">
@@ -306,11 +333,16 @@ export function BoardPage() {
                 <Link
                   className="text-primary"
                   to={"/instruments/" + m.symbol}
-                  state={{ from: "/boards/" + code }}
+                  state={{ from: (watch ? "/watches/" : "/boards/") + code }}
                 >
                   {m.name} {m.symbol}
                 </Link>
               </TableCell>
+              {q.data.show && (
+                <TableCell>
+                  {m.metrics.watch?.toLocaleString("zh-CN", { maximumFractionDigits: 4 })}
+                </TableCell>
+              )}
               <TableCell>{m.industry || "—"}</TableCell>
               {[...periods, ...cols].map((k) => (
                 <TableCell key={k} className="text-right tabular-nums">

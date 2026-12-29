@@ -31,7 +31,10 @@ import {
 } from "@/components/ui/sidebar"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
-const marketEntries = [["/market", "数据检索", Database]] as const
+const marketEntries = [
+  ["/market", "数据检索", Database],
+  ["/watches", "指标观测", Activity],
+] as const
 const homeEntries = [["/", "概览", Gauge]] as const
 const researchEntries = [
   ["/strategies", "策略", FlaskConical],

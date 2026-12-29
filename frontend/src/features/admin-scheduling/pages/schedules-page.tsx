@@ -133,6 +133,7 @@ export function SchedulesPage() {
                   <SelectContent>
                     <SelectGroup>
                       <SelectItem value="market-data-acquisition">指定数据集同步</SelectItem>
+                      <SelectItem value="indicator-watch">指标观测</SelectItem>
                       <SelectItem value="market-data-nightly">盘后综合数据同步</SelectItem>
                       <SelectItem value="index-daily-update">主要指数日线同步</SelectItem>
                       <SelectItem value="tdx-daily-update">通达信 A 股盘后增量</SelectItem>

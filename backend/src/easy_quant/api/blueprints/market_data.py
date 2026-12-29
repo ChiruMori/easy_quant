@@ -1,13 +1,18 @@
 from datetime import date, datetime
+from uuid import uuid4
 
-from flask import Blueprint, request
+from flask import Blueprint, g, request
 
 from easy_quant.api.dependencies import get_container
-from easy_quant.api.middleware.auth import require_user
+from easy_quant.api.middleware.auth import require_admin, require_user
+from easy_quant.api.resource_lifecycle import resource_mutation
 from easy_quant.api.responses import success
 from easy_quant.domain.market_data.fundamentals import FIELD_METADATA, FINANCIAL_DATASETS
 from easy_quant.domain.market_data.indices import ETF_CATALOG, INDEX_CATALOG
+from easy_quant.domain.market_data.watch import FIELDS, parse
+from easy_quant.domain.scheduling.entities import Job
 from easy_quant.domain.shared.errors import ValidationError
+from easy_quant.watch import configs, put, remove
 
 blueprint = Blueprint("market_data", __name__, url_prefix="/api/v1/market-data")
 
@@ -349,3 +354,162 @@ def board_detail(code):
     if not board:
         raise ValidationError("板块暂无可用成分")
     return success(dict(**board, members=members))
+
+
+@blueprint.get("/watches")
+@require_user
+def watches():
+    store = get_container().market_data
+    admin = g.current_user.role.value == "admin"
+    latest = {
+        r["symbol"]: r
+        for r in sorted(store.list_records("watch-runs"), key=lambda r: r["available_at"])
+    }
+    items = []
+    for uid, c in configs(store).items():
+        if not admin and not c["enabled"]:
+            continue
+        last = latest.get(uid, {})
+        item = {k: c[k] for k in ("id", "name", "description", "tags", "enabled")}
+        if admin:
+            item.update({k: c[k] for k in ("days", "show", "rule", "example")})
+        items.append(
+            dict(
+                **item,
+                count=last.get("count"),
+                day=last.get("day"),
+                pending=last.get("revision") != c.get("available_at") or not last,
+            )
+        )
+    return success(dict(items=items, fields=FIELDS))
+
+
+@blueprint.get("/watches/<uid>")
+@require_user
+def watch_detail(uid):
+    store = get_container().market_data
+    c = configs(store).get(uid)
+    if not c or not c["enabled"]:
+        raise ValidationError("观测未发布")
+    last = max(store.list_records("watch-runs", uid), key=lambda r: r["available_at"], default={})
+    hits = {
+        s: v
+        for r in store.list_records("watch-hits", uid)
+        if r["batch"] == last.get("record_key")
+        for s, v in r["values"].items()
+    }
+    members = []
+    for r in store.list_records("board-members"):
+        s = r["symbol"]
+        if s in hits:
+            metrics = dict(r["metrics"]) if r["day"] == last["day"] else {}
+            if c["show"]:
+                metrics["watch"] = hits[s]
+            members.append(
+                dict(
+                    symbol=s,
+                    name=r["name"],
+                    industry="、".join(t["name"] for t in r["tags"] if t["kind"] == "行业"),
+                    metrics=metrics,
+                    day=last["day"],
+                    updated=last["available_at"],
+                )
+            )
+    return success(
+        dict(
+            name=c["name"],
+            kind="指标观测",
+            members=members,
+            description=c["description"],
+            example=c["example"],
+            show=c["show"],
+            day=last.get("day"),
+        )
+    )
+
+
+@blueprint.post("/watches")
+@require_admin
+@resource_mutation
+def edit_watch():
+    app = get_container()
+    store = app.market_data
+    now = app.authentication.clock.now()
+    data = request.get_json()
+    if not isinstance(data, dict):
+        raise ValidationError("请提交观测配置")
+    uid = data.get("id") or uuid4().hex[:16]
+    if not isinstance(uid, str):
+        raise ValidationError("编号错误")
+    cfg = configs(store).get(uid)
+    action = data.get("action")
+    if action in ("test", "save"):
+        fields = {k: data.get(k, "") for k in ("name", "description", "tags", "rule", "example")}
+        if any(not isinstance(v, str) or len(v) > 3000 for v in fields.values()):
+            raise ValidationError("字段须为3000字以内文本")
+        days = data.get("days", 1)
+        show = data.get("show", True)
+        if type(days) is not int or not 1 <= days <= 3650 or type(show) is not bool:
+            raise ValidationError("请检查保留天数和展示设置")
+        code = data.get("code")
+        if not isinstance(code, str) or len(code) != 6:
+            raise ValidationError("请输入六位股票代码")
+        inputs = store.list_records("watch-input", code)
+        if not inputs:
+            inputs = store.list_records("board-members", code)
+        if not inputs:
+            raise ValidationError("缺少该股数据，请先运行盘后观测任务")
+        try:
+            if "context." in fields["rule"]:
+                from datetime import timedelta
+
+                from easy_quant.application.services.watch_rules import evaluate_batch
+
+                end = date.fromisoformat(inputs[-1]["day"])
+                bars = store.list_bars(end - timedelta(days=400), end, code)
+                boards = store.list_records("board-members", code, as_of=now)
+                value, selected = evaluate_batch(
+                    fields["rule"],
+                    now,
+                    {code: sorted(bars, key=lambda b: b["trading_day"])[-250:]},
+                    {code: boards[-1]} if boards else {},
+                )[code]
+            else:
+                value, selected = parse(fields["rule"])(
+                    {k: float(v) for k, v in inputs[-1]["metrics"].items()}
+                )
+        except (KeyError, ValueError) as e:
+            raise ValidationError(f"测试失败，检查规则或缺失字段 {e}") from e
+        if action == "test":
+            return success(dict(value=value, selected=selected, day=inputs[-1]["day"]))
+        if not fields["name"].strip() or len(fields["name"]) > 30 or (data.get("id") and not cfg):
+            raise ValidationError("请检查观测名称或编号")
+        cfg = dict(**fields, days=days, show=show, id=uid, enabled=False)
+    elif not cfg:
+        raise ValidationError("观测不存在")
+    elif action == "run" and cfg["enabled"]:
+        key = uuid4().hex
+        job = app.jobs.enqueue(Job(key, "indicator-watch", "watch:" + key, {"ids": [uid]}, now))
+        return success(dict(job=job.id))
+    elif action in ("rollback", "delete"):
+        runs = sorted(store.list_records("watch-runs", uid), key=lambda r: r["available_at"])
+        if action == "rollback":
+            if len(runs) < 2:
+                raise ValidationError("无可恢复版本")
+            remove(store, uid, {runs[-1]["record_key"]})
+            return success(dict(id=uid))
+        remove(store, uid, {r["record_key"] for r in runs})
+        cfg = dict(id=uid, deleted=True)
+    elif action == "toggle":
+        cfg["enabled"] = not cfg["enabled"]
+    else:
+        raise ValidationError("操作不可用")
+    put(
+        store,
+        "config",
+        uid,
+        uid,
+        now,
+        **{k: v for k, v in cfg.items() if k not in ("record_key", "available_at", "symbol")},
+    )
+    return success(dict(id=uid))
