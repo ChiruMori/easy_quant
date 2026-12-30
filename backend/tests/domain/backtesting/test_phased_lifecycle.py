@@ -65,7 +65,9 @@ def test_phase_execution_uses_open_and_single_midpoint_quote() -> None:
             ]
         return []
 
-    _, trades, _ = run_phased_daily_backtest(config, [bar], strategy)
+    periods, trades, metrics = run_phased_daily_backtest(config, [bar], strategy)
+    assert metrics["cumulative_return"] == periods[0].equity / config.initial_cash - 1
+    assert metrics["cumulative_return"] != 0
 
     assert [trade.price for trade in trades] == [Decimal("10.00"), Decimal("10.50")]
 

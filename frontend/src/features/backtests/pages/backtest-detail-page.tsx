@@ -95,7 +95,17 @@ export function BacktestDetailPage({ run }: { run: Backtest }) {
       {run.benchmark && (
         <p className="text-sm text-muted-foreground">
           基准：{run.benchmark.name}（<InstrumentLink symbol={run.benchmark.symbol} />
-          ），以区间首个交易日收盘为基点。
+          ），
+          {run.assumptions.benchmark_base_day
+            ? "基点为 " +
+              run.assumptions.benchmark_base_day +
+              " 收盘价 " +
+              run.assumptions.benchmark_base_price +
+              (run.assumptions.benchmark_basis === "previous_close"
+                ? "（前一交易日）"
+                : "（缺前收，使用首日收盘）")
+            : "以区间首个交易日收盘为基点"}
+          。
         </p>
       )}
       {run.assumptions.intraday_quote && (

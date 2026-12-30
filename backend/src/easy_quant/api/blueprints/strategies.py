@@ -69,8 +69,22 @@ def after_market(context, parameters):
 GRID_TEMPLATE = """
 # 参数示例：{"symbol":"000001","anchor_price":"10","grid_step":"0.05",
 #            "base_weight":"0.5","grid_weight":"0.1"}
-# 单标的、日线离散网格示范；不保证盈利，不模拟日内多次穿网格。
+# 固定份额模式增加 grid_quantity（每格份额）和 initial_quantity（开盘买入底仓）。
+# 例如 {"symbol":"515000","anchor_price":"0.943","grid_step":"0.053",
+#       "initial_quantity":30000,"grid_quantity":3000}。资金须覆盖底仓和费用。
+# 每日仅采样一次网格信号，确认持仓变化后以信号参考价重设锚点。
 def before_market(context, parameters):
+    if "grid_quantity" in parameters:
+        symbol = str(parameters.get("symbol", "000001"))
+        initial = Decimal(str(parameters.get("initial_quantity", 0)))
+        lot = Decimal(str(parameters["grid_quantity"]))
+        if initial <= 0 or initial % 100 or lot <= 0 or lot % 100:
+            raise ValueError("底仓和每格份额须为正整手")
+        if context.position(symbol) > 0:
+            context.store.set("grid_started", True)
+        if not context.store.get("grid_started", False):
+            if symbol not in context.portfolio()["pending_buy_symbols"]:
+                return [{"symbol":symbol,"action":"buy","quantity":str(initial),"reason":"底仓"}]
     return []
 
 
@@ -107,6 +121,22 @@ def on_market(context, parameters):
     if symbol in account["pending_buy_symbols"]:
         return []
     held = context.position(symbol)
+    if "grid_quantity" in parameters:
+        if held > 0:
+            context.store.set("grid_started", True)
+        if not context.store.get("grid_started", False):
+            return []
+        lot = Decimal(str(parameters["grid_quantity"]))
+        if price >= anchor * (1 + step) and held >= lot:
+            action = "sell"
+            target = held - lot
+        elif price <= anchor * (1 - step) and account["cash"] >= lot * price:
+            action = "buy"
+            target = held + lot
+        else:
+            return []
+        context.store.set("grid_pending", {"target":str(target),"price":str(price)})
+        return [{"symbol":symbol,"action":action,"quantity":str(lot),"reason":"固定份额网格"}]
     equity = account["cash"] + account.get("receivable_cash", Decimal(0)) + held * price
     if equity <= 0:
         return []
@@ -126,6 +156,11 @@ def on_market(context, parameters):
 
 
 def after_market(context, parameters):
+    pending = context.store.get("grid_pending", {})
+    if pending:
+        if context.position(str(parameters.get("symbol", "000001"))) == Decimal(pending["target"]):
+            context.store.set("grid_anchor_price", Decimal(pending["price"]))
+        context.store.set("grid_pending", {})
     return []
 """
 

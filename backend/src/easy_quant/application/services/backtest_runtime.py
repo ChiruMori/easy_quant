@@ -183,9 +183,10 @@ def _execute_backtest(
     coverage = container.market_data.bar_bounds()
     instruments = {str(item["symbol"]): item for item in container.market_data.list_instruments()}
     benchmark = benchmark_symbol(str(payload["benchmark"])) if payload.get("benchmark") else None
+    prior_day = calendar.previous_trading_day(expected_start)
     benchmark_prices: dict[str, Decimal] = {}
     if benchmark:
-        for row in container.market_data.list_bars(expected_start, expected_end, benchmark):
+        for row in container.market_data.list_bars(prior_day, expected_end, benchmark):
             day = date.fromisoformat(str(row["trading_day"]))
             cutoff = datetime.combine(day, time(23, 59, 59), ZoneInfo("Asia/Shanghai"))
             if datetime.fromisoformat(str(row["available_at"])) <= cutoff:
@@ -649,13 +650,17 @@ def _execute_backtest(
     periods, trades, metrics = backtest_session.finish()
     from easy_quant.domain.backtesting.metrics import relative_metrics
 
+    base_day = prior_day if prior_day.isoformat() in benchmark_prices else expected_start
+    benchmark_base = benchmark_prices.get(base_day.isoformat())
     metrics.update(
         relative_metrics(
-            [x.equity for x in periods],
-            [benchmark_prices[x.trading_day.isoformat()] for x in periods] if benchmark else None,
+            [config.initial_cash, *(x.equity for x in periods)],
+            [benchmark_base, *(benchmark_prices[x.trading_day.isoformat()] for x in periods)]
+            if benchmark_base is not None
+            else None,
+            opening_balance=True,
         )
     )
-    benchmark_base = benchmark_prices.get(expected_start.isoformat())
     if benchmark_base is not None:
         metrics["benchmark_return"] = (
             benchmark_prices[expected_end.isoformat()] / benchmark_base - 1
@@ -744,10 +749,21 @@ def _execute_backtest(
             ),
             "assumptions": {
                 "frequency": "daily",
+                **(
+                    {
+                        "benchmark_base_day": base_day.isoformat(),
+                        "benchmark_base_price": str(benchmark_base),
+                        "benchmark_basis": "previous_close"
+                        if base_day == prior_day
+                        else "first_close",
+                    }
+                    if benchmark_base
+                    else {}
+                ),
                 "price_policy": corporate_snapshot["price_policy"],
                 "corporate_actions_sha256": corporate_snapshot["corporate_actions_sha256"],
                 "input_identity_sha256": hashlib.sha256(
-                    f"{snapshot_id}:{corporate_snapshot['corporate_actions_sha256']}".encode()
+                    f"{snapshot_id}:{base_day}:{benchmark_base}:{corporate_snapshot['corporate_actions_sha256']}".encode()
                 ).hexdigest(),
                 "research_prices": "decision-time qfq; raw execution; gross dividends",
                 "price_event_basis": "tdx historical effective-date reconstruction"

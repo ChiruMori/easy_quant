@@ -33,3 +33,4 @@ backups/
 ref/
 backend/.local-data/
 .pnpm-store/
+.tmp/

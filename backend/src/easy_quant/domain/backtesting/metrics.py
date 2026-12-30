@@ -50,7 +50,12 @@ def calculate_metrics(
     }
 
 
-def relative_metrics(equities: list[Decimal], benchmarks: list[Decimal] | None = None):
+def relative_metrics(
+    equities: list[Decimal],
+    benchmarks: list[Decimal] | None = None,
+    *,
+    opening_balance: bool = False,
+):
     returns = [b / a - 1 for a, b in zip(equities, equities[1:], strict=False) if a > 0]
     sharpe = win = None
     if returns:
@@ -66,7 +71,7 @@ def relative_metrics(equities: list[Decimal], benchmarks: list[Decimal] | None =
         ]
     return {
         "excess_return": excess[-1] if excess else None,
-        "max_excess_return": max(excess, default=None),
+        "max_excess_return": max(excess[1:] if opening_balance else excess, default=None),
         "sharpe_ratio": sharpe,
         "win_rate": win,
     }

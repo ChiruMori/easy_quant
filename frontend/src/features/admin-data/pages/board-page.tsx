@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { ArrowDown, ArrowUp, ArrowUpDown, Info } from "lucide-react"
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { Link, useParams } from "react-router-dom"
 
 import { PageHeader } from "@/components/page-header"
@@ -17,6 +17,8 @@ import {
 } from "@/components/ui/table"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { apiRequest } from "@/lib/api/client"
+
+import { MarketPagination } from "../components/market-pagination"
 
 type Tag = { code: string; name: string; kind: string }
 type Member = {
@@ -145,7 +147,9 @@ export function BoardPage({ watch = false }: { watch?: boolean }) {
   })
   const [cols, setCols] = useState(["CS", "SM", "RPS", "RSI"])
   const [sort, setSort] = useState("1")
-  const [limit, setLimit] = useState(100)
+  const [page, setPage] = useState(1)
+  const tableStart = useRef<HTMLDivElement>(null)
+  const pageSize = 100
   const [order, setOrder] = useState(-1)
   if (q.error) return <Button onClick={() => q.refetch()}>板块加载失败，点击重试</Button>
   if (!q.data)
@@ -175,6 +179,7 @@ export function BoardPage({ watch = false }: { watch?: boolean }) {
       y = b.metrics[sort]
     return x === undefined ? Number(y !== undefined) : y === undefined ? -1 : order * (x - y)
   })
+  const current = Math.min(page, Math.max(1, Math.ceil(rows.length / pageSize)))
   const sortHeader = (k: string) => {
     const active = sort === k
     const Icon = active ? (order === 1 ? ArrowUp : ArrowDown) : ArrowUpDown
@@ -188,6 +193,7 @@ export function BoardPage({ watch = false }: { watch?: boolean }) {
           className="inline-flex items-center gap-1"
           onClick={() => {
             setOrder(active ? -order : -1)
+            setPage(1)
             setSort(k)
           }}
         >
@@ -342,7 +348,10 @@ export function BoardPage({ watch = false }: { watch?: boolean }) {
                   checked={cols.includes(k)}
                   onChange={(e) => {
                     setCols(e.target.checked ? [...cols, k] : cols.filter((c) => c !== k))
-                    if (sort === k) setSort("1")
+                    if (sort === k) {
+                      setSort("1")
+                      setPage(1)
+                    }
                   }}
                 />
                 {title(k)}
@@ -352,38 +361,48 @@ export function BoardPage({ watch = false }: { watch?: boolean }) {
           ))}
         </div>
       </details>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>证券</TableHead>
-            {q.data.show && sortHeader("watch")}
-            <TableHead>行业</TableHead>
-            {[...periods, ...cols].map(sortHeader)}
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.slice(0, limit).map((m) => (
-            <TableRow key={m.symbol}>
-              <TableCell>
-                <Link
-                  className="text-primary"
-                  to={"/instruments/" + m.symbol}
-                  state={{ from: (watch ? "/watches/" : "/boards/") + code }}
-                >
-                  {m.name} {m.symbol}
-                </Link>
-              </TableCell>
-              {q.data.show && metricCell(m.metrics.watch, "watch")}
-              <TableCell>{m.industry || "—"}</TableCell>
-              {[...periods, ...cols].map((k) => metricCell(m.metrics[k], k))}
+      <div ref={tableStart} className="scroll-mt-20">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>证券</TableHead>
+              {q.data.show && sortHeader("watch")}
+              <TableHead>行业</TableHead>
+              {[...periods, ...cols].map(sortHeader)}
             </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-      {rows.length > limit && (
-        <Button variant="outline" onClick={() => setLimit(limit + 100)}>
-          加载更多（已显示 {limit} / {rows.length}）
-        </Button>
+          </TableHeader>
+          <TableBody>
+            {rows.slice((current - 1) * pageSize, current * pageSize).map((m) => (
+              <TableRow key={m.symbol}>
+                <TableCell>
+                  <Link
+                    className="text-primary"
+                    to={"/instruments/" + m.symbol}
+                    state={{ from: (watch ? "/watches/" : "/boards/") + code }}
+                  >
+                    {m.name} {m.symbol}
+                  </Link>
+                </TableCell>
+                {q.data.show && metricCell(m.metrics.watch, "watch")}
+                <TableCell>{m.industry || "—"}</TableCell>
+                {[...periods, ...cols].map((k) => metricCell(m.metrics[k], k))}
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+      {rows.length > 0 && (
+        <MarketPagination
+          key={current}
+          page={current}
+          pageSize={pageSize}
+          total={rows.length}
+          busy={false}
+          onPage={(target) => {
+            setPage(target)
+            tableStart.current?.scrollIntoView({ block: "start" })
+          }}
+        />
       )}
     </div>
   )
