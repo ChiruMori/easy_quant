@@ -9,7 +9,7 @@ from easy_quant.domain.strategies.entities import StrategyVersion
 from easy_quant.infrastructure.strategy_runtime.runner import SubprocessStrategyRunner
 
 
-def evaluate_batch(rule, now, bars, boards):
+def evaluate_batch(rule, now, bars, boards, store=None):
     try:
         tree = ast.parse(rule)
     except SyntaxError as exc:
@@ -33,6 +33,15 @@ def evaluate_batch(rule, now, bars, boards):
         "def after_market(context, parameters): return []\n"
     )
     PythonStrategyValidator().validate(source)
+    from easy_quant.application.services.strategy_validation import extract_factor_dependencies
+    from easy_quant.domain.market_data.fundamentals import FINANCIAL_DATASETS
+
+    records = {"board-members": {s: [boards[s]] for s in bars if s in boards}}
+    if store is not None:
+        for dataset in extract_factor_dependencies(source) & (
+            set(FINANCIAL_DATASETS) | {"market-values"}
+        ):
+            records[dataset] = {s: store.list_records(dataset, s, as_of=now) for s in bars}
     version = StrategyVersion("indicator-watch", "", 0, source, "", now)
     run = SubprocessStrategyRunner(timeout_seconds=12).run(
         version,
@@ -40,7 +49,7 @@ def evaluate_batch(rule, now, bars, boards):
         {
             "decision_at": now.isoformat(),
             "bars": bars,
-            "records": {"board-members": {s: [boards[s]] for s in bars if s in boards}},
+            "records": records,
         },
     )
     if run.status != "succeeded":

@@ -109,7 +109,9 @@ def build_default_registry() -> FactorRegistry:
         )
     for definition in definitions():
         registry.register(definition)
-    for signal in signal_definitions():
+    from easy_quant.factors.strength import definitions as strength_definitions
+
+    for signal in (*signal_definitions(), *strength_definitions()):
         registry.register(signal)
     return registry
 

@@ -378,7 +378,8 @@ def watches():
                 **item,
                 count=last.get("count"),
                 day=last.get("day"),
-                pending=last.get("revision") != c.get("available_at") or not last,
+                pending=last.get("revision") != c.get("revision", c.get("available_at"))
+                or not last,
             )
         )
     return success(dict(items=items, fields=FIELDS))
@@ -422,6 +423,7 @@ def watch_detail(uid):
             members=members,
             description=c["description"],
             example=c["example"],
+            tags=c["tags"],
             show=c["show"],
             day=last.get("day"),
         )
@@ -455,6 +457,10 @@ def edit_watch():
             code = data.get("code")
             if not isinstance(code, str) or len(code) != 6:
                 raise ValidationError("请输入六位股票代码")
+            from easy_quant.domain.market_data.strength import stock_symbol
+
+            if not stock_symbol(code):
+                raise ValidationError("请输入股票代码，不支持基金与指数")
             inputs = store.list_records("watch-input", code)
             if not inputs:
                 inputs = store.list_records("board-members", code)
@@ -474,6 +480,7 @@ def edit_watch():
                         now,
                         {code: sorted(bars, key=lambda b: b["trading_day"])[-250:]},
                         {code: boards[-1]} if boards else {},
+                        store,
                     )[code]
                 else:
                     value, selected = parse(fields["rule"])(
@@ -485,7 +492,16 @@ def edit_watch():
                 return success(dict(value=value, selected=selected, day=inputs[-1]["day"]))
         if not fields["name"].strip() or len(fields["name"]) > 30 or (data.get("id") and not cfg):
             raise ValidationError("请检查观测名称或编号")
-        cfg = dict(**fields, days=days, show=show, id=uid, enabled=False)
+        prior = cfg if cfg is not None and fields["rule"] == cfg["rule"] else None
+        cfg = dict(
+            **fields,
+            custom_example=True,
+            days=days,
+            show=show,
+            id=uid,
+            enabled=prior["enabled"] if prior else False,
+            revision=prior.get("revision", prior.get("available_at")) if prior else now.isoformat(),
+        )
     elif not cfg:
         raise ValidationError("观测不存在")
     elif action == "run" and cfg["enabled"]:
@@ -497,6 +513,7 @@ def edit_watch():
         remove(store, uid, {r["record_key"] for r in runs})
         cfg = dict(id=uid, deleted=True)
     elif action == "toggle":
+        cfg.setdefault("revision", cfg.get("available_at"))
         cfg["enabled"] = not cfg["enabled"]
     else:
         raise ValidationError("操作不可用")

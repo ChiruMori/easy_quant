@@ -3,6 +3,7 @@ import { useState } from "react"
 import { Link, Navigate } from "react-router-dom"
 
 import { useAuthentication } from "@/app/providers"
+import { CodeWorkspace } from "@/components/code-workspace"
 import { ConfirmAction } from "@/components/confirm-action"
 import { PageHeader } from "@/components/page-header"
 import { Badge } from "@/components/ui/badge"
@@ -62,7 +63,9 @@ export function WatchPage({ manage = false }: { manage?: boolean }) {
         data.action === "run"
           ? "任务已提交，完成后刷新查看"
           : data.action === "save"
-            ? "已保存，请启用。数据在下次执行后更新。"
+            ? unchanged
+              ? "已保存，发布状态和观测结果保持不变。"
+              : "已保存，请启用。数据在下次执行后更新。"
             : "操作成功",
       )
       void q.refetch()
@@ -116,7 +119,11 @@ export function WatchPage({ manage = false }: { manage?: boolean }) {
       <fieldset disabled={mutation.isPending} className="min-w-0 space-y-4">
         {draft ? (
           <Card className="gap-4 p-5">
-            <strong className="text-amber-700">保存后需重新启用，数据将在下次运行后更新。</strong>
+            {unchanged ? (
+              <p>规则未变，保存后保留当前发布状态和结果。</p>
+            ) : (
+              <strong className="text-amber-700">保存后需重新启用，数据将在下次运行后更新。</strong>
+            )}
             <label htmlFor="观测名称">
               观测名称
               <Input
@@ -153,18 +160,29 @@ export function WatchPage({ manage = false }: { manage?: boolean }) {
               />{" "}
               展示指标值
             </label>
-            {(["description", "rule", "example"] as const).map((k, i) => (
-              <label key={k}>
-                {["观测描述", "观测规则", "策略示例（仅展示）"][i]}
-                <textarea
-                  className="block w-full rounded-md border bg-background p-3 font-mono text-sm"
-                  rows={4}
-                  maxLength={3000}
-                  value={draft[k]}
-                  onChange={(e) => change({ [k]: e.target.value })}
-                />
-              </label>
-            ))}
+            {(["description", "rule", "example"] as const).map((k, i) =>
+              k === "rule" ? (
+                <section key={k} className="min-w-0 space-y-2">
+                  <h2>观测规则</h2>
+                  <CodeWorkspace
+                    readOnly={false}
+                    value={draft.rule}
+                    onChange={(rule) => change({ rule })}
+                  />
+                </section>
+              ) : (
+                <label key={k}>
+                  {["观测描述", "观测规则", "策略示例（仅展示）"][i]}
+                  <textarea
+                    className="block w-full rounded-md border bg-background p-3 font-mono text-sm"
+                    rows={4}
+                    maxLength={3000}
+                    value={draft[k]}
+                    onChange={(e) => change({ [k]: e.target.value })}
+                  />
+                </label>
+              ),
+            )}
             <p className="text-sm text-muted-foreground">
               可在 observe(code) 内调用 context.factor 或
               context.library，返回数值与布尔值。也可按模板返回字段和比较条件，多条件用 and

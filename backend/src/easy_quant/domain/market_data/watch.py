@@ -5,8 +5,12 @@ import re
 from collections import defaultdict
 from statistics import fmean
 
+from easy_quant.domain.market_data.screens import EXTRA, example, extend, extra_patterns
+from easy_quant.domain.market_data.strength import SOURCES, sctr_scores
+
 OPS = {">": operator.gt, "<": operator.lt, ">=": operator.ge, "<=": operator.le, "==": operator.eq}
 SIGNALS = {
+    **EXTRA,
     "VCP": (15, "三段五日振幅收窄且末段缩量"),
     "C3": (3, "三日最高与最低之差不超过最低价的3%"),
     "SPRING": (21, "盘中下破前20日低点后收复"),
@@ -68,7 +72,7 @@ FIELDS = [
 ]
 
 
-FIELDS = sorted(set(FIELDS) | SIGNALS.keys())
+FIELDS = sorted(set(FIELDS) | SIGNALS.keys() | SOURCES.keys() | {"PR", "RISK"})
 
 
 def parse(rule):
@@ -138,13 +142,9 @@ def defaults():
             days=1,
             enabled=True,
             rule=f"def observe(code):\n    return {key}, {condition}",
-            example=(
-                f"result = context.factor('technical.{key.lower()}', symbol=code)\n# {condition}"
-                if key in SIGNALS or key in {"RPS", "RSI"}
-                else f"# {desc}\n# {condition}"
-            ),
+            example=example(key, condition),
         )
-    return rows
+    return extend(rows, SIGNALS)
 
 
 def patterns(bars):
@@ -223,20 +223,16 @@ def patterns(bars):
             and sum(v[-15:]) >= 1.25 * sum(v[-30:-15])
             and p[-1] >= 1.2 * p[-16]
         )
+    extra_patterns(p, h, lows, v, r)
     return r
 
 
 def rank(rows, industries):
-    scores = {
-        s: sum(r[k] * w for k, w in zip(("5", "20", "30"), (2, 3, 5), strict=True))
-        for s, r in rows.items()
-        if all(k in r for k in ("5", "20", "30"))
-    }
-    ranks = {v: 100 * i / len(scores) for i, v in enumerate(sorted(scores.values()), 1)}
+    scores = sctr_scores(rows)
     groups = defaultdict(list)
     for s, r in rows.items():
         if s in scores:
-            r["SCTR"] = ranks[scores[s]]
+            r["SCTR"] = scores[s]
         if industries.get(s):
             groups[industries[s]].append(s)
     for group in groups.values():

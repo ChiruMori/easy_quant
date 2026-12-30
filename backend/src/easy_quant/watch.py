@@ -1,15 +1,33 @@
 import sys
+from collections import defaultdict
 from datetime import date, datetime, timedelta
 from itertools import groupby
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
+from easy_quant.domain.market_data.strength import (
+    SOURCES,
+    composite,
+    dividend_yield,
+    financial_metrics,
+    stock_symbol,
+)
 from easy_quant.domain.market_data.watch import defaults, parse, patterns, rank
 
 
 def configs(store):
     data = defaults()
     for row in store.list_records("watch-config"):
+        original = data.get(row["id"])
+        if original and original["rule"] == row.get("rule") and not row.get("custom_example"):
+            previous = row.get("example", "")
+            key, condition = original["rule"].split("return ")[1].split(", ")
+            old_desc = original["description"].split("，按申万行业")[0].removesuffix("。")
+            if previous in (
+                f"result = context.factor('technical.{key.lower()}', symbol=code)\n# {condition}",
+                f"# {old_desc}\n# {condition}",
+            ):
+                row = {**row, "example": original["example"]}
         data[row["id"]] = row
     return {k: v for k, v in data.items() if not v.get("deleted")}
 
@@ -29,13 +47,13 @@ def prepare(store, now, dynamic):
     def flush():
         for uid, rule in dynamic.items():
             if batch:
-                outputs[uid].update(evaluate_batch(rule, now, batch, boards))
+                outputs[uid].update(evaluate_batch(rule, now, batch, boards, store))
         batch.clear()
 
     boards = {
         r["symbol"]: r
         for r in store.list_records("board-members", as_of=now)
-        if r.get("day") and "1" in r["metrics"]
+        if stock_symbol(r["symbol"]) and r.get("day") and "1" in r["metrics"]
     }
     if not boards:
         raise ValueError("请先同步板块行情")
@@ -52,18 +70,46 @@ def prepare(store, now, dynamic):
     ):
         industries[item["symbol"]] = item.get("industry_code")
     rank(rows, industries)
-    start = (end - timedelta(days=365)).isoformat()
-    cash = {}
-    for item in sorted(
-        store.list_records("dividend-plans", as_of=now), key=lambda r: r["available_at"]
-    ):
-        ex = item.get("ex_dividend_date") or ""
-        if (
-            start < ex <= day
-            and item.get("record_date")
-            and item.get("cash_per_ten_shares") is not None
-        ):
-            cash.setdefault(item["symbol"], {})[ex] = float(item["cash_per_ten_shares"])
+    for dataset in sorted({d for d, _ in SOURCES.values()}):
+        reports = defaultdict(list)
+        for row in store.watch_reports(dataset, now):
+            if row["symbol"] in rows:
+                reports[row["symbol"]].append(
+                    {
+                        k: row.get(k)
+                        for k in (
+                            "available_at",
+                            "report_period",
+                            "roe",
+                            "market_cap",
+                            "pe_ratio",
+                            "pb_ratio",
+                            "profit_growth",
+                            "holder_change_ratio",
+                            "total_assets",
+                            "total_liabilities",
+                        )
+                    }
+                )
+        for symbol, items in reports.items():
+            rows[symbol].update(financial_metrics(dataset, items))
+        reports.clear()
+    for metrics in rows.values():
+        metrics.update(composite(metrics))
+    plans = defaultdict(list)
+    for item in store.watch_reports("dividend-plans", now):
+        if item.get("ex_dividend_date"):
+            plans[item["symbol"]].append(
+                {
+                    k: item.get(k)
+                    for k in (
+                        "available_at",
+                        "ex_dividend_date",
+                        "record_date",
+                        "cash_per_ten_shares",
+                    )
+                }
+            )
     bars = store.iter_snapshot_bars(end - timedelta(days=400), end)
     for symbol, group in groupby(bars, key=lambda b: b["symbol"]):
         if symbol not in rows:
@@ -92,8 +138,9 @@ def prepare(store, now, dynamic):
                 flush()
         if history and history[-1][0] == day:
             rows[symbol].update(patterns([p for _, p in history]))
-            if symbol in cash:
-                rows[symbol]["DY_TTM"] = sum(cash[symbol].values()) * 10 / history[-1][1][0]
+            dy = dividend_yield(plans[symbol], end, history[-1][1][0], 365)
+            if dy is not None:
+                rows[symbol]["DY_TTM"] = dy
     flush()
     store.upsert_records(
         "watch-input",
@@ -125,6 +172,7 @@ def run(store, now, ids=None):
             if ok:
                 hits[s] = value
         key = uuid4().hex
+        pairs = list(hits.items())
         for i in range(0, len(hits), 300):
             put(
                 store,
@@ -133,10 +181,17 @@ def run(store, now, ids=None):
                 uid,
                 now,
                 batch=key,
-                values=dict(list(hits.items())[i : i + 300]),
+                values=dict(pairs[i : i + 300]),
             )
         put(
-            store, "runs", key, uid, now, day=day, count=len(hits), revision=cfg.get("available_at")
+            store,
+            "runs",
+            key,
+            uid,
+            now,
+            day=day,
+            count=len(hits),
+            revision=cfg.get("revision", cfg.get("available_at")),
         )
         cutoff = (date.fromisoformat(day) - timedelta(days=cfg["days"] - 1)).isoformat()
         expired = {

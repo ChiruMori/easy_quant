@@ -136,6 +136,7 @@ export function BoardPage({ watch = false }: { watch?: boolean }) {
         Tag & {
           members: Member[]
           description?: string
+          tags?: string
           example?: string
           show?: boolean
           day?: string
@@ -243,6 +244,22 @@ export function BoardPage({ watch = false }: { watch?: boolean }) {
         }
       />
       {watch && <p className="break-words whitespace-pre-wrap">{q.data.description}</p>}
+      {watch && q.data.tags && (
+        <div className="flex flex-wrap gap-2">
+          {Array.from(
+            new Set(
+              q.data.tags
+                .split(/[,，]/)
+                .map((t) => t.trim())
+                .filter(Boolean),
+            ),
+          ).map((tag) => (
+            <Badge variant="secondary" key={tag}>
+              {tag}
+            </Badge>
+          ))}
+        </div>
+      )}
       {watch && !members.length && <p>{q.data.day ? "本期无入选股票" : "等待首次执行"}</p>}
       <Card className="gap-0 overflow-hidden py-0">
         <div className="grid lg:grid-cols-[minmax(15rem,1fr)_2fr]">
