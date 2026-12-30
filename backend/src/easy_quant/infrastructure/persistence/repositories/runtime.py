@@ -533,6 +533,9 @@ class InMemoryMarketDataStore:
             for key, row in self.market_records.items()
         )
 
+    def watch_reports(self, dataset, now):
+        yield from self.list_records(dataset, as_of=now)
+
     def latest_records(self, dataset: str, symbols: list[str]):
         latest = {}
         rows = [
@@ -561,6 +564,11 @@ class InMemoryMarketDataStore:
             ):
                 result.setdefault(str(row["symbol"]), []).append(row)
         return result
+
+    def remove_watch_records(self, dataset, keys):
+        if dataset.startswith("watch-"):
+            for key in keys:
+                self.market_records.pop((dataset, key), None)
 
     def list_records(
         self,
@@ -1454,6 +1462,56 @@ class SqlAlchemyMarketDataStore:
                 result[row["symbol"]] = row
         return result
 
+    def watch_reports(self, dataset, now):
+        record = JsonMarketRecordModel
+        if dataset == "dividend-plans":
+            stmt = (
+                select(record.payload_json)
+                .where(
+                    record.dataset_key == dataset,
+                    record.symbol.is_not(None),
+                    record.available_at <= now,
+                )
+                .execution_options(yield_per=500)
+            )
+            for payload in self.session.scalars(stmt):
+                yield decode_record(payload)
+            return
+        if dataset == "financial-indicators":
+            position = func.dense_rank().over(
+                partition_by=record.symbol, order_by=record.report_period.desc()
+            )
+        else:
+            position = func.row_number().over(
+                partition_by=record.symbol,
+                order_by=(
+                    record.report_period.desc(),
+                    record.available_at.desc(),
+                    record.record_key.desc(),
+                ),
+            )
+        ranked = (
+            select(
+                record.record_key,
+                position.label("position"),
+            )
+            .where(
+                record.dataset_key == dataset,
+                record.symbol.is_not(None),
+                record.available_at <= now,
+            )
+            .subquery()
+        )
+        limit = 13 if dataset == "financial-indicators" else 1
+        stmt = (
+            select(record.payload_json)
+            .join(ranked, record.record_key == ranked.c.record_key)
+            .where(record.dataset_key == dataset, ranked.c.position <= limit)
+            .execution_options(yield_per=500)
+        )
+        for payload in self.session.scalars(stmt):
+            yield decode_record(payload)
+
     @idempotent_operation("financial-version-metadata.read")
     def list_record_versions(self, dataset_key, symbols, periods=None):
         Record = JsonMarketRecordModel
@@ -1498,6 +1556,15 @@ class SqlAlchemyMarketDataStore:
                 row["available_at"] = row["available_at"].isoformat()
                 result.setdefault(str(row["symbol"]), []).append(row)
         return result
+
+    def remove_watch_records(self, dataset, keys):
+        if keys and dataset.startswith("watch-"):
+            self.session.execute(
+                delete(JsonMarketRecordModel).where(
+                    JsonMarketRecordModel.dataset_key == dataset,
+                    JsonMarketRecordModel.record_key.in_(keys),
+                )
+            )
 
     def list_records(
         self,

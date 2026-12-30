@@ -20,6 +20,7 @@ blueprint = Blueprint("admin_scheduling", __name__, url_prefix="/api/v1/admin")
 def validate_schedule(payload):
     if payload.get("task_type", "market-data-acquisition") not in {
         "market-data-acquisition",
+        "indicator-watch",
         "market-data-nightly",
         "tdx-daily-update",
         "tdx-equity-enrichment",
@@ -168,6 +169,7 @@ def run_schedule(schedule_id: str):
     task_type = str(item["task_type"])
     if task_type not in {
         "market-data-acquisition",
+        "indicator-watch",
         "market-data-nightly",
         "tdx-daily-update",
         "tdx-equity-enrichment",

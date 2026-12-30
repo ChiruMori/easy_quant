@@ -60,3 +60,28 @@ def test_grid_does_not_trade_on_dividend_and_adjusts_anchor_once():
     for _ in range(2):
         assert namespace["on_market"](RuntimeContext(next_day, state=state), parameters) == []
         assert Decimal(state["grid_anchor_price"]) == 9
+
+
+def test_fixed_grid_waits_for_confirmed_fill():
+    namespace: dict[str, Any] = {"Decimal": Decimal}
+    exec(GRID_TEMPLATE, namespace)
+    params = {"initial_quantity": 30000, "grid_quantity": 3000, "anchor_price": "10"}
+    state = {}
+
+    def call(phase, qty):
+        data = {
+            "phase": phase,
+            "positions": {"000001": str(qty)},
+            "cash": "400000",
+            "trading_day": "2026-09-21",
+            "current_prices": {"000001": "10.6"},
+        }
+        return namespace[phase](RuntimeContext(data, state=state), params)
+
+    assert call("before_market", 0)[0]["quantity"] == "30000"
+    assert call("on_market", 30000)[0]["quantity"] == "3000"
+    call("after_market", 30000)
+    assert call("on_market", 30000)[0]["action"] == "sell"
+    call("after_market", 27000)
+    assert call("on_market", 27000) == []
+    assert call("before_market", 0) == []

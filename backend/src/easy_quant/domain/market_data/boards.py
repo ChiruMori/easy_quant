@@ -2,6 +2,8 @@ from collections import defaultdict
 from datetime import datetime
 from statistics import fmean
 
+from easy_quant.domain.market_data.strength import sctr_scores, stock_symbol
+
 
 def metrics(bars, now):
     series = defaultdict(dict)
@@ -61,13 +63,19 @@ def metrics(bars, now):
             total = sum(map(abs, changes))
             if total:
                 row["RSI"] = 100 * sum(max(x, 0) for x in changes) / total
-    ranked = sorted(r["20"] for s, r in result.items() if "20" in r and s != "sh000001")
+    ranked = sorted(r["20"] for s, r in result.items() if "20" in r and stock_symbol(s))
     ranks = {v: 100 * (i + 1) / len(ranked) for i, v in enumerate(ranked)}
     for s, r in result.items():
         if s == "sh000001":
             continue
         if "20" in r:
-            r["RPS"] = ranks[r["20"]]
+            if stock_symbol(s):
+                r["RPS"] = ranks[r["20"]]
             if "20" in result.get("sh000001", {}):
                 r["RS"] = r["20"] - result["sh000001"]["20"]
+
+    for symbol, score in sctr_scores(
+        {s: r for s, r in result.items() if stock_symbol(s) and "1" in r}
+    ).items():
+        result[symbol]["SCTR"] = score
     return dates[-1] if dates else None, result

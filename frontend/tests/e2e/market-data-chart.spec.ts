@@ -201,10 +201,18 @@ test("板块窄屏支持排序、指标切换和证券跳转", async ({ page }) 
   )
   await page.goto("/boards/BK1130")
   await expect(page.locator("tbody tr").first()).toContainText("样本2")
-  await page.getByRole("button", { name: "1日 ↓" }).click()
+  const firstDay = page.getByRole("button", { name: "1日", exact: true })
+  await expect(firstDay.locator("..")).toHaveAttribute("aria-sort", "descending")
+  const colors = await page
+    .locator("tbody tr td:nth-child(3)")
+    .evaluateAll((cells) => cells.map((cell) => getComputedStyle(cell).backgroundColor))
+  expect(colors[0]).not.toEqual(colors[1])
+  await firstDay.click()
+  await expect(firstDay.locator("..")).toHaveAttribute("aria-sort", "ascending")
   await expect(page.locator("tbody tr").first()).toContainText("样本1")
   await page.getByText("选择指标列", { exact: false }).click()
-  await page.getByText("策略示例").click()
+  await expect(page.getByText("统计口径")).toBeVisible()
+  await expect(page.locator("pre")).toBeVisible()
   await expect(page.locator("pre")).toHaveText('stocks = context.board_members("BK1130")')
   await page.getByRole("button", { name: "VCS计算规则" }).hover()
   await expect(page.getByRole("tooltip")).toContainText("5 日均量")
@@ -242,3 +250,42 @@ test("申万列表展示十个标签并由余数进入个股", async ({ page }) 
   await page.getByText("+2", { exact: true }).click()
   await expect(page).toHaveURL(/instruments\/000001/)
 })
+
+for (const section of ["boards", "watches"]) {
+  test(section + " 分页保留全量排序", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 800 })
+    await login(page)
+    await page.route("**/market-data/" + section + "/test", (route) =>
+      route.fulfill({
+        json: {
+          data: {
+            name: "分页验证",
+            kind: "概念",
+            members: Array.from({ length: 201 }, (_, i) => ({
+              symbol: String(600000 + i),
+              name: "样本" + i,
+              industry: "软件",
+              updated: "2026-12-24",
+              day: "2026-12-23",
+              metrics: { "1": i },
+            })),
+          },
+        },
+      }),
+    )
+    await page.goto("/" + section + "/test")
+    const rows = page.locator("tbody tr")
+    await expect(rows).toHaveCount(100)
+    await page.getByRole("button", { name: "1日", exact: true }).click()
+    await page.getByRole("button", { name: "下一页" }).click()
+    await expect(page.getByText("第 2 / 3 页，共 201 条")).toBeVisible()
+    await expect(rows.first()).toContainText("样本100")
+    await expect(rows.last()).toContainText("样本199")
+    await page.getByLabel("页码", { exact: true }).fill("3")
+    await page.getByRole("button", { name: "跳转", exact: true }).click()
+    await expect(rows).toHaveCount(1)
+    await expect(rows.first()).toContainText("样本200")
+    await page.getByRole("button", { name: "上一页" }).click()
+    await expect(rows.first()).toContainText("样本100")
+  })
+}

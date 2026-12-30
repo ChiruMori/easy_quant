@@ -47,6 +47,7 @@ const labels: Record<string, string> = {
   "index-daily-update": "主要指数日线同步",
   "market-data-acquisition": "指定数据集同步",
   "market-data-collection": "盘后聚合数据采集",
+  "indicator-watch": "指标观测",
   "market-data-nightly": "盘后综合数据同步",
   "market-data-history-backfill": "全历史 PIT 回补",
   "tdx-daily-update": "通达信 A 股盘后增量",

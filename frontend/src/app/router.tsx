@@ -9,6 +9,7 @@ import { DatasetsPage } from "@/features/admin-data/pages/datasets-page"
 import { ImportPage } from "@/features/admin-data/pages/import-page"
 import { InstrumentDetailPage } from "@/features/admin-data/pages/instrument-detail-page"
 import { MarketPage } from "@/features/admin-data/pages/market-page"
+import { WatchPage } from "@/features/admin-data/pages/watch-page"
 import { AdminDashboardPage } from "@/features/admin-scheduling/pages/admin-dashboard-page"
 import { AuditPage } from "@/features/admin-scheduling/pages/audit-page"
 import { JobsPage } from "@/features/admin-scheduling/pages/jobs-page"
@@ -97,6 +98,9 @@ const router = createBrowserRouter([
       { path: "backtests/:runId", element: <BacktestDetailRoute /> },
       { path: "live", element: <LiveListPage /> },
       { path: "live/:instanceId", element: <LiveDetailRoute /> },
+      { path: "watches", element: <WatchPage /> },
+      { path: "watches/:code", element: <BoardPage watch /> },
+      { path: "admin/watches", element: <WatchPage key="manage" manage /> },
       { path: "boards/:code", element: <BoardPage /> },
       { path: "market", element: <MarketPage /> },
       { path: "instruments/:symbol", element: <InstrumentDetailPage /> },

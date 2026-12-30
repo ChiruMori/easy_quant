@@ -436,6 +436,9 @@ def build_container(settings: Settings | None = None) -> Container:
 
     with container.resource_lifecycle.guard():
         scoped.rollback()
+        from easy_quant.watch import ensure_watch_schedule
+
+        ensure_watch_schedule(state.schedules, container.authentication.clock.now())
         ensure_data_schedule(
             state.schedules, container.authentication.clock.now(), settings.daily_data_publish_time
         )
@@ -658,6 +661,9 @@ def build_worker():
     container = build_container(settings)
     registry = JobHandlerRegistry()
     register_market_data_handlers(registry, container)
+    from easy_quant.watch import register_watch
+
+    register_watch(registry, container)
     register_strategy_handlers(registry, container)
     register_backtest_handlers(registry, container)
     register_live_handlers(registry, container)

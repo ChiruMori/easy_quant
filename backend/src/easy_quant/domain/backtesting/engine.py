@@ -57,7 +57,9 @@ def run_daily_backtest(
     turnover = (
         sum((trade.price * trade.quantity for trade in trades), Decimal(0)) / config.initial_cash
     )
-    metrics = calculate_metrics([period.equity for period in periods], turnover, len(trades))
+    metrics = calculate_metrics(
+        [config.initial_cash, *(period.equity for period in periods)], turnover, len(trades)
+    )
     return periods, trades, metrics
 
 
@@ -155,7 +157,9 @@ class PhasedBacktestSession:
             / self.config.initial_cash
         )
         metrics = calculate_metrics(
-            [period.equity for period in self.periods], turnover, len(self.trades)
+            [self.config.initial_cash, *(period.equity for period in self.periods)],
+            turnover,
+            len(self.trades),
         )
         return self.periods, self.trades, metrics
 

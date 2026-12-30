@@ -150,3 +150,27 @@ def test_index_catalog_cannot_mask_invalid_stock_catalog():
     with pytest.raises(ValueError, match="缺少在市股票"):
         service.sync("securities")
     assert container.market_data.get_instrument("000001")["status"] == "active"
+
+
+def test_previous_close_includes_first_session(fixed_now):
+    container = seeded(fixed_now)
+    container.market_data.upsert_bars(
+        [
+            dict(
+                symbol="sh000300",
+                trading_day="2026-09-25",
+                open="80",
+                high="80",
+                low="80",
+                close="80",
+                volume="100",
+                available_at="2026-09-25T15:00:00+08:00",
+            )
+        ]
+    )
+    execute_backtest(container, "b")
+    run = container.backtests.get("b")
+    assert run["metrics"]["benchmark_return"] == "0.375"
+    assert Decimal(run["metrics"]["max_excess_return"]) == Decimal("-0.25")
+    assert run["assumptions"]["benchmark_base_day"] == "2026-09-25"
+    assert Decimal(run["periods"][0]["benchmark_equity"]) == 1250
