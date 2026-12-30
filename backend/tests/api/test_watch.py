@@ -103,6 +103,7 @@ def test_strategy_examples_and_cross_sections():
 
     from easy_quant.domain.market_data.watch import defaults
     from easy_quant.domain.strategies.entities import StrategyVersion
+    from easy_quant.factors.registry import build_default_registry
     from easy_quant.infrastructure.strategy_runtime.runner import SubprocessStrategyRunner
 
     now = make_test_container().authentication.clock.now()
@@ -119,6 +120,7 @@ def test_strategy_examples_and_cross_sections():
                 metrics={"5": i, "20": i, "30": i, "RPS": 25 * (i + 1), "SCTR": 25 * (i + 1)},
             )
         ]
+    assert build_default_registry().get("financial.dy").required_history == 30
     parts = ["def before_market(context, parameters):"]
     for uid, item in defaults().items():
         parse(item["rule"])

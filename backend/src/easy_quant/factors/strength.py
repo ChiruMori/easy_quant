@@ -100,7 +100,7 @@ def definitions():
         defaults={"days": 365},
         integer_parameters=("days",),
         datasets=("daily-bars", "dividend-plans"),
-        required_history=1,
+        required_history=30,
     )
     for field, desc, source in (
         ("PR", "正市盈率除以正 ROE_TTM 百分数", "market-values"),

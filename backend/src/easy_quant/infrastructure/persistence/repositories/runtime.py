@@ -1467,7 +1467,11 @@ class SqlAlchemyMarketDataStore:
         if dataset == "dividend-plans":
             stmt = (
                 select(record.payload_json)
-                .where(record.dataset_key == dataset, record.available_at <= now)
+                .where(
+                    record.dataset_key == dataset,
+                    record.symbol.is_not(None),
+                    record.available_at <= now,
+                )
                 .execution_options(yield_per=500)
             )
             for payload in self.session.scalars(stmt):
@@ -1491,7 +1495,11 @@ class SqlAlchemyMarketDataStore:
                 record.record_key,
                 position.label("position"),
             )
-            .where(record.dataset_key == dataset, record.available_at <= now)
+            .where(
+                record.dataset_key == dataset,
+                record.symbol.is_not(None),
+                record.available_at <= now,
+            )
             .subquery()
         )
         limit = 13 if dataset == "financial-indicators" else 1
