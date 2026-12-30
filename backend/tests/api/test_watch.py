@@ -49,13 +49,20 @@ def test_watch_flow():
     assert post(action="save", **{**cfg, "rule": "invalid"}).status_code >= 400
     uid = post(action="save", **cfg).get_json()["data"]["id"]
     assert client.get(url + "/" + uid).status_code >= 400
+    assert post(action="save", id=uid, rule=cfg["rule"], name="改名", show=False).status_code == 200
+    assert (
+        post(
+            action="save", id=uid, rule="def observe(code): return RSI, RSI > 90", name="改名"
+        ).status_code
+        == 400
+    )
     assert post(action="toggle", id=uid).status_code == 200
     for i in range(2):
         run(store, now + timedelta(seconds=i), [uid])
     assert len(store.list_records("watch-runs")) == 2
     assert "watch" not in client.get(url + "/" + uid).get_json()["data"]["members"][0]["metrics"]
-    assert post(action="rollback", id=uid).status_code == 200
-    assert len(store.list_records("watch-runs")) == 1
+    assert post(action="rollback", id=uid).status_code == 400
+    assert len(store.list_records("watch-runs")) == 2
     assert post(action="delete", id=uid).status_code == 200
     assert not store.list_records("watch-hits")
 

@@ -3,6 +3,7 @@ import { useState } from "react"
 import { Link, Navigate } from "react-router-dom"
 
 import { useAuthentication } from "@/app/providers"
+import { ConfirmAction } from "@/components/confirm-action"
 import { PageHeader } from "@/components/page-header"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -76,9 +77,11 @@ export function WatchPage({ manage = false }: { manage?: boolean }) {
   }
   function change(c: Partial<Config>) {
     if (draft) edit({ ...draft, ...c })
-    test(false)
+    if (c.rule !== undefined) test(false)
     report("")
   }
+  const unchanged =
+    !!draft?.id && q.data?.items.find((item) => item.id === draft.id)?.rule === draft.rule
   if (manage && !admin) return <Navigate to="/watches" replace />
   const items = q.data?.items.filter(
     (c) =>
@@ -183,7 +186,7 @@ export function WatchPage({ manage = false }: { manage?: boolean }) {
                 快速测试
               </Button>
               <Button
-                disabled={!tested || !draft.name.trim()}
+                disabled={(!tested && !unchanged) || !draft.name.trim()}
                 onClick={() => mutation.mutate({ ...draft, action: "save", code })}
               >
                 保存
@@ -237,8 +240,6 @@ export function WatchPage({ manage = false }: { manage?: boolean }) {
                       {Object.entries({
                         toggle: c.enabled ? "停用" : "启用",
                         run: "重跑",
-                        rollback: "撤销最近结果",
-                        delete: "删除",
                       }).map(([action, label]) => (
                         <Button
                           key={action}
@@ -246,17 +247,18 @@ export function WatchPage({ manage = false }: { manage?: boolean }) {
                           variant="outline"
                           disabled={action === "run" && !c.enabled}
                           onClick={() => {
-                            if (
-                              ["rollback", "delete"].includes(action) &&
-                              !window.confirm("确认" + label + "？")
-                            )
-                              return
                             mutation.mutate({ action, id: c.id })
                           }}
                         >
                           {label}
                         </Button>
                       ))}
+                      <ConfirmAction
+                        label="删除"
+                        title={"永久删除「" + c.name + "」？"}
+                        description="将同时删除该观测的配置和全部历史入选结果。此操作无法撤销，请确认已不再需要这些数据。"
+                        action={() => mutation.mutateAsync({ action: "delete", id: c.id })}
+                      />
                     </div>
                   )}
                 </Card>

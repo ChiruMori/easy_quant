@@ -100,7 +100,7 @@ const router = createBrowserRouter([
       { path: "live/:instanceId", element: <LiveDetailRoute /> },
       { path: "watches", element: <WatchPage /> },
       { path: "watches/:code", element: <BoardPage watch /> },
-      { path: "admin/watches", element: <WatchPage manage /> },
+      { path: "admin/watches", element: <WatchPage key="manage" manage /> },
       { path: "boards/:code", element: <BoardPage /> },
       { path: "market", element: <MarketPage /> },
       { path: "instruments/:symbol", element: <InstrumentDetailPage /> },

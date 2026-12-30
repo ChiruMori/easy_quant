@@ -1,6 +1,7 @@
 import {
   Activity,
   Bell,
+  ChartCandlestick,
   ChartNoAxesCombined,
   Database,
   FlaskConical,
@@ -9,6 +10,7 @@ import {
   LogOut,
   PanelLeftClose,
   PanelLeftOpen,
+  Radar,
   Settings,
 } from "lucide-react"
 import { useState } from "react"
@@ -32,8 +34,8 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
 const marketEntries = [
-  ["/market", "数据检索", Database],
-  ["/watches", "指标观测", Activity],
+  ["/market", "数据检索", ChartCandlestick],
+  ["/watches", "指标观测", Radar],
 ] as const
 const homeEntries = [["/", "概览", Gauge]] as const
 const researchEntries = [
@@ -59,10 +61,13 @@ export function AppSidebar() {
     { label: "量化研究", entries: researchEntries },
     ...(user?.role === "admin" ? [{ label: "平台管理", entries: adminEntries }] : []),
   ]
-  const activeTo = [...homeEntries, ...marketEntries, ...researchEntries, ...adminEntries]
-    .map(([to]) => to)
-    .filter((to) => pathname === to || (to !== "/" && pathname.startsWith(`${to}/`)))
-    .sort((left, right) => right.length - left.length)[0]
+  const activeTo =
+    pathname.replace(/\/$/, "") === "/admin/watches"
+      ? "/watches"
+      : [...homeEntries, ...marketEntries, ...researchEntries, ...adminEntries]
+          .map(([to]) => to)
+          .filter((to) => pathname === to || (to !== "/" && pathname.startsWith(`${to}/`)))
+          .sort((left, right) => right.length - left.length)[0]
   const closeMobile = () => {
     if (isMobile) setOpenMobile(false)
   }

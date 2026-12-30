@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { Info } from "lucide-react"
+import { ArrowDown, ArrowUp, ArrowUpDown, Info } from "lucide-react"
 import { useState } from "react"
 import { Link, useParams } from "react-router-dom"
 
@@ -92,23 +92,39 @@ const title = (k: string) =>
   periods.includes(k)
     ? k + "日"
     : (({ SM: "S/M", ML: "M/L", bias: "乖离率" } as Record<string, string>)[k] ?? k)
-function value(x: number | undefined, k: string) {
-  if (x === undefined) return "—"
+function metricCell(x: number | undefined, k: string) {
   const rank = ["RSI", "RPS", "MFI", "SCTR"].includes(k)
-  const delta = rank ? x - 50 : x
+  const delta = x === undefined ? 0 : rank ? x - 50 : x
+  const strength = Math.abs(delta) / (rank ? 50 : Math.abs(delta) + 6)
+  const style = delta
+    ? {
+        backgroundColor:
+          "rgb(" +
+          (delta > 0 ? "239 68 68" : "16 185 129") +
+          " / " +
+          (0.05 + 0.22 * strength) +
+          ")",
+      }
+    : undefined
   return (
-    <span
+    <TableCell
+      key={k}
+      style={style}
       className={
-        delta > 0
-          ? "rounded bg-red-500/10 px-1 text-red-600"
+        "text-right tabular-nums " +
+        (delta > 0
+          ? "text-red-900 dark:text-red-100"
           : delta < 0
-            ? "rounded bg-emerald-500/10 px-1 text-emerald-600"
-            : ""
+            ? "text-emerald-900 dark:text-emerald-100"
+            : "")
       }
     >
-      {x.toFixed(2)}
-      {rank || k === "RS" ? "" : "%"}
-    </span>
+      {x === undefined
+        ? "—"
+        : k === "watch"
+          ? x.toLocaleString("zh-CN", { maximumFractionDigits: 4 })
+          : x.toFixed(2) + (rank || k === "RS" ? "" : "%")}
+    </TableCell>
   )
 }
 export function BoardPage({ watch = false }: { watch?: boolean }) {
@@ -158,6 +174,31 @@ export function BoardPage({ watch = false }: { watch?: boolean }) {
       y = b.metrics[sort]
     return x === undefined ? Number(y !== undefined) : y === undefined ? -1 : order * (x - y)
   })
+  const sortHeader = (k: string) => {
+    const active = sort === k
+    const Icon = active ? (order === 1 ? ArrowUp : ArrowDown) : ArrowUpDown
+    return (
+      <TableHead
+        key={k}
+        className="text-right"
+        aria-sort={active ? (order === 1 ? "ascending" : "descending") : "none"}
+      >
+        <button
+          className="inline-flex items-center gap-1"
+          onClick={() => {
+            setOrder(active ? -order : -1)
+            setSort(k)
+          }}
+        >
+          {k === "watch" ? "指标值" : title(k)}
+          <Icon
+            aria-hidden
+            className={active ? "size-4 text-primary" : "size-3.5 text-muted-foreground"}
+          />
+        </button>
+      </TableHead>
+    )
+  }
   const up = daily.filter((x) => x > 0).length
   const down = daily.filter((x) => x < 0).length
   const strength =
@@ -234,6 +275,13 @@ export function BoardPage({ watch = false }: { watch?: boolean }) {
               涨幅超过 7% 的有
               <strong className="text-foreground">{daily.filter((x) => x > 7).length} 只</strong>
             </p>
+            <section className="mt-1 border-t pt-3 text-muted-foreground">
+              <h3 className="text-xs font-medium">统计口径</h3>
+              <p className="mt-2 max-w-xl text-xs leading-5">
+                未复权日线等权平均，除权除息可能影响涨幅。每项下方标注有效样本数。上涨占比 ≥60%
+                偏强，≤40% 偏弱，其余为均衡。
+              </p>
+            </section>
           </div>
           <div className="divide-y px-5">
             <section className="space-y-2 py-4">
@@ -249,15 +297,8 @@ export function BoardPage({ watch = false }: { watch?: boolean }) {
           </div>
         </div>
         <div className="flex flex-wrap items-start gap-x-6 gap-y-2 border-t px-5 py-3 text-sm">
-          <details>
-            <summary className="cursor-pointer text-muted-foreground">统计口径</summary>
-            <p className="mt-2 max-w-xl text-xs leading-5">
-              未复权日线等权平均，除权除息可能影响涨幅。每项下方标注有效样本数。上涨占比 ≥60%
-              偏强，≤40% 偏弱，其余为均衡。
-            </p>
-          </details>
-          <details className="min-w-0">
-            <summary className="cursor-pointer text-primary">策略示例</summary>
+          <section className="w-full min-w-0">
+            <h2 className="font-medium">策略示例</h2>
             <pre className="my-2 rounded-md bg-muted p-3 text-xs break-all whitespace-pre-wrap">
               {watch ? q.data.example : `stocks = context.board_members("${code}")`}
             </pre>
@@ -266,7 +307,7 @@ export function BoardPage({ watch = false }: { watch?: boolean }) {
                 ? "观测结果仅展示，策略无法读取。"
                 : "板块成分随同步变化。仅保留最新快照，函数只读取决策时点可见的成分。将当前名单用于更早的回测会引入未来信息。"}
             </p>
-          </details>
+          </section>
         </div>
       </Card>
       <details className="rounded-xl border bg-card px-4 py-3">
@@ -298,32 +339,9 @@ export function BoardPage({ watch = false }: { watch?: boolean }) {
         <TableHeader>
           <TableRow>
             <TableHead>证券</TableHead>
-            {q.data.show && (
-              <TableHead>
-                <button
-                  onClick={() => {
-                    setSort("watch")
-                    setOrder(sort === "watch" ? -order : -1)
-                  }}
-                >
-                  指标值 ↕
-                </button>
-              </TableHead>
-            )}
+            {q.data.show && sortHeader("watch")}
             <TableHead>行业</TableHead>
-            {[...periods, ...cols].map((k) => (
-              <TableHead key={k} className="text-right">
-                <button
-                  onClick={() => {
-                    setOrder(sort === k ? -order : -1)
-                    setSort(k)
-                  }}
-                >
-                  {title(k)}
-                  {sort === k ? (order === 1 ? " ↑" : " ↓") : ""}
-                </button>
-              </TableHead>
-            ))}
+            {[...periods, ...cols].map(sortHeader)}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -338,17 +356,9 @@ export function BoardPage({ watch = false }: { watch?: boolean }) {
                   {m.name} {m.symbol}
                 </Link>
               </TableCell>
-              {q.data.show && (
-                <TableCell>
-                  {m.metrics.watch?.toLocaleString("zh-CN", { maximumFractionDigits: 4 })}
-                </TableCell>
-              )}
+              {q.data.show && metricCell(m.metrics.watch, "watch")}
               <TableCell>{m.industry || "—"}</TableCell>
-              {[...periods, ...cols].map((k) => (
-                <TableCell key={k} className="text-right tabular-nums">
-                  {value(m.metrics[k], k)}
-                </TableCell>
-              ))}
+              {[...periods, ...cols].map((k) => metricCell(m.metrics[k], k))}
             </TableRow>
           ))}
         </TableBody>

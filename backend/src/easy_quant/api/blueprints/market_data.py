@@ -451,37 +451,38 @@ def edit_watch():
         show = data.get("show", True)
         if type(days) is not int or not 1 <= days <= 3650 or type(show) is not bool:
             raise ValidationError("请检查保留天数和展示设置")
-        code = data.get("code")
-        if not isinstance(code, str) or len(code) != 6:
-            raise ValidationError("请输入六位股票代码")
-        inputs = store.list_records("watch-input", code)
-        if not inputs:
-            inputs = store.list_records("board-members", code)
-        if not inputs:
-            raise ValidationError("缺少该股数据，请先运行盘后观测任务")
-        try:
-            if "context." in fields["rule"]:
-                from datetime import timedelta
+        if action == "test" or not cfg or fields["rule"] != cfg["rule"]:
+            code = data.get("code")
+            if not isinstance(code, str) or len(code) != 6:
+                raise ValidationError("请输入六位股票代码")
+            inputs = store.list_records("watch-input", code)
+            if not inputs:
+                inputs = store.list_records("board-members", code)
+            if not inputs:
+                raise ValidationError("缺少该股数据，请先运行盘后观测任务")
+            try:
+                if "context." in fields["rule"]:
+                    from datetime import timedelta
 
-                from easy_quant.application.services.watch_rules import evaluate_batch
+                    from easy_quant.application.services.watch_rules import evaluate_batch
 
-                end = date.fromisoformat(inputs[-1]["day"])
-                bars = store.list_bars(end - timedelta(days=400), end, code)
-                boards = store.list_records("board-members", code, as_of=now)
-                value, selected = evaluate_batch(
-                    fields["rule"],
-                    now,
-                    {code: sorted(bars, key=lambda b: b["trading_day"])[-250:]},
-                    {code: boards[-1]} if boards else {},
-                )[code]
-            else:
-                value, selected = parse(fields["rule"])(
-                    {k: float(v) for k, v in inputs[-1]["metrics"].items()}
-                )
-        except (KeyError, ValueError) as e:
-            raise ValidationError(f"测试失败，检查规则或缺失字段 {e}") from e
-        if action == "test":
-            return success(dict(value=value, selected=selected, day=inputs[-1]["day"]))
+                    end = date.fromisoformat(inputs[-1]["day"])
+                    bars = store.list_bars(end - timedelta(days=400), end, code)
+                    boards = store.list_records("board-members", code, as_of=now)
+                    value, selected = evaluate_batch(
+                        fields["rule"],
+                        now,
+                        {code: sorted(bars, key=lambda b: b["trading_day"])[-250:]},
+                        {code: boards[-1]} if boards else {},
+                    )[code]
+                else:
+                    value, selected = parse(fields["rule"])(
+                        {k: float(v) for k, v in inputs[-1]["metrics"].items()}
+                    )
+            except (KeyError, ValueError) as e:
+                raise ValidationError(f"测试失败，检查规则或缺失字段 {e}") from e
+            if action == "test":
+                return success(dict(value=value, selected=selected, day=inputs[-1]["day"]))
         if not fields["name"].strip() or len(fields["name"]) > 30 or (data.get("id") and not cfg):
             raise ValidationError("请检查观测名称或编号")
         cfg = dict(**fields, days=days, show=show, id=uid, enabled=False)
@@ -491,13 +492,8 @@ def edit_watch():
         key = uuid4().hex
         job = app.jobs.enqueue(Job(key, "indicator-watch", "watch:" + key, {"ids": [uid]}, now))
         return success(dict(job=job.id))
-    elif action in ("rollback", "delete"):
-        runs = sorted(store.list_records("watch-runs", uid), key=lambda r: r["available_at"])
-        if action == "rollback":
-            if len(runs) < 2:
-                raise ValidationError("无可恢复版本")
-            remove(store, uid, {runs[-1]["record_key"]})
-            return success(dict(id=uid))
+    elif action == "delete":
+        runs = store.list_records("watch-runs", uid)
         remove(store, uid, {r["record_key"] for r in runs})
         cfg = dict(id=uid, deleted=True)
     elif action == "toggle":
