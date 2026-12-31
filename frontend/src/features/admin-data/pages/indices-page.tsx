@@ -23,7 +23,7 @@ export function IndicesPanel({ etf = false }: { etf?: boolean }) {
     queryKey: ["admin", "indices", etf, page, search],
     queryFn: () => listIndices(page, search, etf),
   })
-  if (catalog.error) return <p role="alert">{label}目录加载失败</p>
+  if (catalog.isLoadingError) return <p role="alert">{label}目录加载失败</p>
   if (!catalog.data) return <p>正在读取…</p>
   return (
     <div className="space-y-3">

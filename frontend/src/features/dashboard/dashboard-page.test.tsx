@@ -63,6 +63,11 @@ describe("研究概览", () => {
     )
     renderDashboard()
     await screen.findByRole("heading", { name: "研究概览" })
+    fireEvent.click(screen.getByText("导入 SKILL"))
+    expect(screen.getByText("下载 SKILL")).toHaveAttribute("href", "/strategy-write.zip")
+    fireEvent.click(screen.getByText("复制提示词"))
+    await screen.findByText(/复制失败/)
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" })
     expect(
       within(screen.getByRole("region", { name: "回测记录" })).getByText("2"),
     ).toBeInTheDocument()

@@ -76,7 +76,7 @@ function LiveReturnRate({ item, load }: { item: LiveInstance; load: boolean }) {
   const tone = profitTone(rate)
   if (query.isPending && query.isFetching)
     return <Skeleton className="h-5 w-16" aria-label="正在加载收益率" />
-  if (query.error)
+  if (query.isLoadingError)
     return (
       <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
         重试收益率

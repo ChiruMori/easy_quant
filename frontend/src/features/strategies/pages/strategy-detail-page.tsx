@@ -23,7 +23,7 @@ export function StrategyDetailPage() {
     staleTime: 0,
   })
   if (query.isLoading) return <LoadingState label="正在加载策略版本" />
-  if (query.error || !query.data)
+  if (!query.data)
     return (
       <ErrorState title="无法加载策略版本" message={query.error?.message ?? "策略版本不存在"} />
     )

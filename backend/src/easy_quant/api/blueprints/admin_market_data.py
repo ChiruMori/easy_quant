@@ -29,6 +29,30 @@ from easy_quant.infrastructure.core import UuidGenerator
 blueprint = Blueprint("admin_market_data", __name__, url_prefix="/api/v1/admin/market-data")
 
 
+@blueprint.get("/price-reviews")
+@require_admin
+def list_price_reviews():
+    from easy_quant.application.services.price_reviews import queue
+
+    return success(queue(get_container().market_data))
+
+
+@blueprint.post("/price-reviews")
+@require_admin
+@resource_mutation
+def review_price():
+    from easy_quant.application.services.price_reviews import save_review
+
+    container = get_container()
+    save_review(
+        container.market_data,
+        request.get_json(silent=True),
+        g.current_user.id,
+        container.authentication.clock.now(),
+    )
+    return success({"saved": True})
+
+
 @blueprint.post("/pit-history-rebuild")
 @require_admin
 @resource_mutation

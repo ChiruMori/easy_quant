@@ -87,7 +87,17 @@ def test_legacy_dataset_label_is_updated_without_changing_source_configuration()
         {"key": "daily-bars", "description": "自定义说明", "sources": sources},
         {"key": "trading-status", "name": "整日停牌状态", "sources": sources},
     ]
+    datasets.append(
+        dict(
+            key="sw-industry-memberships",
+            name="申万一级行业成分",
+            sources=[dict(key="akshare", enabled=False)],
+        )
+    )
     bootstrap._refresh_dataset_description(datasets)
+    bootstrap._refresh_dataset_description(datasets)
+    assert datasets[3]["name"] == "申万一至三级行业成分"
+    assert datasets[3]["sources"] == [dict(key="akshare", enabled=False, name="申万宏源研究")]
     assert "不复权" in datasets[0]["description"]
     assert datasets[0]["sources"] == sources
     assert datasets[1]["description"] == "自定义说明"

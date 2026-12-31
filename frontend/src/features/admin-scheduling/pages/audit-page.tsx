@@ -16,7 +16,8 @@ import { listAuditEvents } from "../api"
 export function AuditPage() {
   const query = useQuery({ queryKey: ["admin", "audit"], queryFn: listAuditEvents })
   if (query.isLoading) return <LoadingState label="正在加载审计记录" />
-  if (query.error) return <ErrorState title="无法加载审计记录" message={query.error.message} />
+  if (query.isLoadingError)
+    return <ErrorState title="无法加载审计记录" message={query.error.message} />
   return (
     <div className="flex flex-col gap-4">
       <h1 className="text-2xl font-semibold">审计记录</h1>

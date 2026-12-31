@@ -38,7 +38,7 @@ export function BacktestCreatePage() {
   const [error, setError] = useState("")
   const [actionUrl, setActionUrl] = useState("")
   if (strategies.isLoading) return <LoadingState label="正在加载策略" />
-  if (strategies.error)
+  if (strategies.isLoadingError)
     return <ErrorState title="无法加载策略" message={strategies.error.message} />
   const versions =
     strategies.data?.flatMap((strategy) =>

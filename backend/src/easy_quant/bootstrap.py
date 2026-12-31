@@ -63,11 +63,27 @@ from easy_quant.infrastructure.security import SecretBox
 
 _DAILY_BARS_DESCRIPTION = "保存不复权原价；研究复权须核验公司行为，指数不复权"
 _TENCENT_DAILY_SOURCE = {"key": "tencent", "name": "腾讯行情", "enabled": True}
+_SW_NAME = "申万一至三级行业成分"
+_SW_DESCRIPTION = "股票的申万一级、二级、三级行业归属及历史变更"
+_SW_SOURCE = "申万宏源研究"
 _TRADING_STATUS_DESCRIPTION = "盘后自动确认停牌及真实成交复牌；不以行情缺失或预计复牌日推断状态"
 
 
 def _refresh_dataset_description(datasets: Any) -> None:
     for index, dataset in enumerate(list(datasets)):
+        if dataset.get("key") == "sw-industry-memberships":
+            sources = [
+                {**source, "name": _SW_SOURCE} if source["key"] == "akshare" else source
+                for source in dataset["sources"]
+            ]
+            updated = {
+                **dataset,
+                "name": _SW_NAME,
+                "description": _SW_DESCRIPTION,
+                "sources": sources,
+            }
+            if updated != dataset:
+                datasets[index] = updated
         if dataset.get("key") == "daily-bars" and dataset.get("description") in {
             "前复权日线开高低收与成交量",
             "日线行情；公开接口提供前复权，通达信全量导入为不复权",
@@ -158,9 +174,9 @@ def _default_datasets() -> list[dict[str, Any]]:
         },
         {
             "key": "sw-industry-memberships",
-            "name": "申万一级行业成分",
-            "description": "当前分类快照，按实际采集时点可见，不伪造历史行业归属",
-            "sources": [{"key": "akshare", "name": "AKShare", "enabled": True}],
+            "name": _SW_NAME,
+            "description": _SW_DESCRIPTION,
+            "sources": [{"key": "akshare", "name": _SW_SOURCE, "enabled": True}],
         },
         {
             "key": "security-status",
@@ -534,32 +550,10 @@ def _build_market_data_sync(container: Container, raw_cache: Any) -> MarketDataS
 
     pledge_em = EastMoneyPledgeSource(data_client(timeout=20.0, trust_env=False))
 
-    def industry_memberships(**_parameters):
+    from easy_quant.infrastructure.data_sources.sw import download
 
-        rows = []
-        before_data_request()
-        catalog = ak.index_realtime_sw(symbol="一级行业")
-        codes = catalog["指数代码"].astype(str).str.split(".").str[0]
-        if len(codes) != 31 or codes.nunique() != 31 or not codes.str.fullmatch(r"801\d{3}").all():
-            raise ValueError("申万一级行业目录不完整")
-        for code, name in zip(codes, catalog["指数名称"], strict=True):
-            before_data_request()
-            members = ak.index_component_sw(symbol=code)
-            if members.empty:
-                raise ValueError(f"申万行业 {code} 成分为空")
-            for _, member in members.iterrows():
-                rows.append(
-                    {
-                        "symbol": str(member["证券代码"]).zfill(6),
-                        "industry_code": code,
-                        "industry_name": str(name),
-                        "classification": "sw",
-                        "level": 1,
-                    }
-                )
-        if not rows:
-            raise ValueError("申万行业成分为空")
-        return pd.DataFrame(rows)
+    def industry_memberships(**_parameters):
+        return pd.DataFrame(download(before_data_request))
 
     industry_ak = AkShareSource({"sw-industry-memberships": industry_memberships})
 

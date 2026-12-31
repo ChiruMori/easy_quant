@@ -119,6 +119,40 @@ class CorporateActionBook:
         for row in self.records:
             self.by_symbol.setdefault(str(row.get("symbol", "")), []).append(row)
 
+    def for_chart(self, symbol: str, bars, as_of: datetime) -> CorporateActionBook:
+        """仅行情展示采用已公告的不调价结论，原始发布和账本保持不变。"""
+        # 东方海洋 2023-180，12 月 28 日停牌，转增股份不分给原股东。
+        # https://static.cninfo.com.cn/finalpage/2023-12-29/1218750602.PDF
+        ex_day = "2023-12-29"
+        if symbol != "002086" or instant(as_of).astimezone(ZONE).date() < day(ex_day):
+            return self
+        publication = self.price_publication(symbol)
+        if not publication or any(str(e["ex_date"]) == ex_day for e in publication["events"]):
+            return self
+        previous = max(
+            (r for r in bars if str(r["trading_day"]) < ex_day),
+            key=lambda r: str(r["trading_day"]),
+            default=None,
+        )
+        if (
+            not previous
+            or str(previous["trading_day"]) != "2023-12-27"
+            or number(previous["close"]) != Decimal("2.87")
+        ):
+            return self
+        issues = [
+            issue
+            for issue in publication.get("issues", [])
+            if not (
+                issue.get("ex_date") == ex_day
+                and issue.get("categories") == [15]
+                and issue.get("reason") == "尚不支持的价格调整类别 15"
+            )
+        ]
+        return CorporateActionBook(
+            {**row, "issues": issues} if row is publication else row for row in self.records
+        )
+
     def price_publication(self, symbol: str):
         publications = [
             row

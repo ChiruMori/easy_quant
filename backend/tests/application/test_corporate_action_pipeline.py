@@ -357,3 +357,48 @@ def test_live_old_pending_advice_is_invalidated_before_any_new_signal():
             runtime_snapshot(container.market_data),
         )
     assert container.state.recommendations["l"][0]["status"] == "rejected"
+
+
+def test_chart_no_adjustment_notice_is_scoped_and_preserves_strict_coverage():
+    from datetime import datetime
+
+    import pytest
+
+    from easy_quant.domain.market_data.corporate_actions import CorporateActionBook
+    from easy_quant.domain.shared.errors import StateConflictError
+
+    pub = {
+        "symbol": "002086",
+        "record_kind": "tdx_price_publication",
+        "availability_basis": "historical-effective-date-reconstruction",
+        "start_day": "2023-12-27",
+        "end_day": "2023-12-29",
+        "available_at": "2023-12-29T15:00:00+08:00",
+        "events": [],
+        "issues": [
+            {"ex_date": "2023-12-29", "categories": [15], "reason": "尚不支持的价格调整类别 15"}
+        ],
+    }
+    bars = [
+        dict(
+            trading_day=d,
+            close=v,
+            open=v,
+            low=v,
+            high=v,
+            available_at=d + "T15:00:00+08:00",
+            adjustment="none",
+            source="tdx",
+        )
+        for d, v in [("2023-12-27", "2.87"), ("2023-12-29", "2.83")]
+    ]
+    stamp = datetime.fromisoformat(pub["available_at"])
+    book = CorporateActionBook([pub])
+    chart = book.for_chart("002086", bars, stamp)
+    for mode in ("qfq", "hfq"):
+        result = chart.adjust(bars, "002086", stamp, mode=mode)
+        assert [float(b["close"]) for b in result] == [2.87, 2.83]
+    with pytest.raises(StateConflictError):
+        book.adjust(bars, "002086", stamp)
+    assert book.for_chart("002086", [{**bars[0], "close": "2.88"}], stamp) is book
+    assert book.for_chart("000001", bars, stamp) is book

@@ -9,6 +9,7 @@ import { DatasetsPage } from "@/features/admin-data/pages/datasets-page"
 import { ImportPage } from "@/features/admin-data/pages/import-page"
 import { InstrumentDetailPage } from "@/features/admin-data/pages/instrument-detail-page"
 import { MarketPage } from "@/features/admin-data/pages/market-page"
+import { PriceReviewsPage } from "@/features/admin-data/pages/price-reviews-page"
 import { WatchPage } from "@/features/admin-data/pages/watch-page"
 import { AdminDashboardPage } from "@/features/admin-scheduling/pages/admin-dashboard-page"
 import { AuditPage } from "@/features/admin-scheduling/pages/audit-page"
@@ -43,7 +44,7 @@ function LiveDetailRoute() {
     staleTime: 0,
     gcTime: 0,
   })
-  if (query.error)
+  if (query.isLoadingError)
     return (
       <div className="flex flex-col items-start gap-4">
         <ErrorState title="无法加载实盘实例" message={query.error.message} />
@@ -67,7 +68,7 @@ function BacktestDetailRoute() {
     refetchInterval: (result) =>
       ["queued", "running"].includes(result.state.data?.status ?? "") ? 1000 : false,
   })
-  if (query.error) return <ErrorState title="无法加载回测" message={query.error.message} />
+  if (query.isLoadingError) return <ErrorState title="无法加载回测" message={query.error.message} />
   return query.data ? (
     <BacktestDetailPage run={query.data} />
   ) : (
@@ -118,6 +119,14 @@ const router = createBrowserRouter([
         element: (
           <AdminGuard>
             <Navigate to="/admin/data?tab=indices" replace />
+          </AdminGuard>
+        ),
+      },
+      {
+        path: "admin/data/price-reviews",
+        element: (
+          <AdminGuard>
+            <PriceReviewsPage />
           </AdminGuard>
         ),
       },

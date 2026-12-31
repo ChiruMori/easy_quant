@@ -80,9 +80,15 @@ def daily_bars_response(symbol: str):
                 if request.args.get("as_of")
                 else container.authentication.clock.now()
             )
-            rows = CorporateActionBook(
-                runtime_snapshot(container.market_data, [normalized])["corporate_actions"]
-            ).adjust(
+            records = runtime_snapshot(container.market_data, [normalized])["corporate_actions"]
+            if not request.args.get("as_of"):
+                from easy_quant.application.services.price_reviews import chart_records
+
+                records = chart_records(container.market_data, normalized, records)
+            book = CorporateActionBook(records)
+            if not request.args.get("as_of"):
+                book = book.for_chart(normalized, rows, as_of)
+            rows = book.adjust(
                 rows,
                 normalized,
                 as_of,
@@ -285,14 +291,24 @@ def industries():
             latest[symbol] = {
                 "name": row.get("industry_name"),
                 "code": row.get("industry_code"),
+                "second": row.get("industry_l2_name"),
+                "secondCode": row.get("industry_l2_code"),
+                "thirdCode": row.get("industry_l3_code"),
+                "third": row.get("industry_l3_name"),
             }
     for item in store.list_instruments():
         key = str(item["symbol"])
-        if key in latest:
+        if item.get("status") == "delisted":
+            latest.pop(key, None)
+        elif key in latest:
             latest[key]["security"] = item.get("name", "")
     industry = request.args.get("industry")
     if industry:
-        latest = {s: row for s, row in latest.items() if row["code"] == industry}
+        latest = {
+            s: row
+            for s, row in latest.items()
+            if industry in (row["code"], row["secondCode"], row["thirdCode"])
+        }
         for row in store.list_records("board-members", as_of=now):
             symbol = row["symbol"]
             if symbol in latest:

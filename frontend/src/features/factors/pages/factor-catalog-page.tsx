@@ -27,7 +27,8 @@ export function FactorCatalogPage({ factors }: { factors?: FactorDefinition[] } 
     [query.data, search],
   )
   if (query.isLoading) return <LoadingState label="正在加载因子目录" />
-  if (query.error) return <ErrorState title="无法加载因子目录" message={query.error.message} />
+  if (query.isLoadingError)
+    return <ErrorState title="无法加载因子目录" message={query.error.message} />
   return (
     <div className="flex flex-col gap-6">
       <PageHeader

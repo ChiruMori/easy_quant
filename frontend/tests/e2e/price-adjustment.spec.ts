@@ -10,17 +10,26 @@ for (const width of [1440, 360]) {
     await expect(page).toHaveURL(/\/$/)
     const requested: string[] = []
     let failForward = true
-    await page.route("**/api/v1/admin/market-data/instruments/000001", (route) =>
+    await page.route("**/api/v1/market-data/instruments/000001", (route) =>
       route.fulfill({
         json: { data: { symbol: "000001", name: "复权测试", exchange: "SZ", status: "active" } },
       }),
     )
-    await page.route("**/api/v1/admin/market-data/instruments/000001/daily-bars?*", (route) => {
+    await page.route("**/api/v1/market-data/instruments/000001/daily-bars?*", (route) => {
       const mode = new URL(route.request().url()).searchParams.get("adjustment") ?? "raw"
       requested.push(mode)
       if (mode === "qfq" && failForward) {
         failForward = false
-        return route.fulfill({ status: 409, json: { error: { message: "价格事件需重新整理" } } })
+        return route.fulfill({
+          status: 409,
+          json: {
+            error: {
+              code: "state_conflict",
+              message: "价格事件需重新整理",
+              details: { ex_date: "2023-12-29" },
+            },
+          },
+        })
       }
       const price = mode === "raw" ? 10 : mode === "qfq" ? 9 : 11
       return route.fulfill({
@@ -40,15 +49,14 @@ for (const width of [1440, 360]) {
         },
       })
     })
-    await page.goto("/admin/data/instruments/000001")
+    await page.goto("/instruments/000001")
     await expect(page.getByRole("tab", { name: "前复权", exact: true })).toHaveAttribute(
       "data-state",
       "active",
     )
-    await expect(page.getByText("价格事件需重新整理")).toBeVisible()
-    await expect(page.getByRole("img", { name: "可缩放和拖动的 K 线图" })).toHaveCount(0)
-    await page.getByRole("button", { name: "重试日线" }).click()
+    await expect(page.getByText(/2023-12-29.*下图显示不复权价格/)).toBeVisible()
     await expect(page.getByRole("img", { name: "可缩放和拖动的 K 线图" })).toBeVisible()
+    expect(requested.slice(0, 2)).toEqual(["qfq", "raw"])
     for (const name of ["不复权", "后复权", "前复权"]) {
       await page.getByRole("tab", { name, exact: true }).click()
       await expect(page.getByRole("tab", { name, exact: true })).toHaveAttribute(
@@ -57,6 +65,7 @@ for (const width of [1440, 360]) {
       )
       await expect(page.getByRole("img", { name: "可缩放和拖动的 K 线图" })).toBeVisible()
     }
+    await expect(page.getByText(/下图显示不复权价格/)).toHaveCount(0)
     expect(requested).toContain("qfq")
     expect(requested).toContain("raw")
     expect(requested).toContain("hfq")

@@ -74,7 +74,7 @@ export function JobsPage() {
   const page = query.data?.page ?? requestedPage
   const totalPages = Math.max(1, Math.ceil((query.data?.total ?? 0) / 20))
   if (query.isLoading) return <LoadingState label="正在加载后台任务" />
-  if (query.error)
+  if (query.isLoadingError)
     return (
       <div className="flex flex-col gap-3">
         <ErrorState title="无法加载后台任务" message={query.error.message} />

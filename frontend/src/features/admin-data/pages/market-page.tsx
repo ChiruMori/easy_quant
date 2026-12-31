@@ -25,6 +25,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { apiRequest } from "@/lib/api/client"
 
 import { useIndustries } from "../api"
+import { industryLevels, IndustryLink } from "../industry-levels"
 import type { MarketDataCoverage } from "../types"
 
 function Overview() {
@@ -121,7 +122,8 @@ export function MarketPage() {
     queryFn: () => apiRequest<MarketDataCoverage>("/market-data/" + path),
     enabled: !industry,
   })
-  const members = Object.entries(industries.data ?? {}).filter(([, v]) => v.code === industry)
+  const members = Object.entries(industries.data ?? {})
+  const selected = industryLevels(members[0]?.[1]).find((item) => item.code === industry)
   const rows = industry
     ? members.map(([symbol, v]) => ({
         symbol,
@@ -136,10 +138,10 @@ export function MarketPage() {
   return (
     <div className="flex min-w-0 flex-col gap-5">
       <PageHeader
-        title={industry ? (members[0]?.[1].name ?? "行业") + " · 成分证券" : "数据检索"}
+        title={industry ? (selected?.name ?? "行业") + " · 成分证券" : "数据检索"}
         description={
           industry
-            ? "申万一级行业 · 当前可见的成分证券"
+            ? "使用历史行业分类回测时，结果可能存在偏差。"
             : "显示前 20 项，输入完整代码或名称可缩小范围。"
         }
       />
@@ -213,7 +215,7 @@ export function MarketPage() {
           </Button>
         </p>
       )}
-      {result.isError ? (
+      {result.isLoadingError ? (
         <p role="alert">
           列表读取失败 <Button onClick={() => result.refetch()}>重试</Button>
         </p>
@@ -228,7 +230,15 @@ export function MarketPage() {
               <TableHeader>
                 <TableRow>
                   <TableHead>代码 · 名称</TableHead>
-                  {stock && <TableHead>申万行业</TableHead>}
+                  {industry ? (
+                    <>
+                      <TableHead>申万一级</TableHead>
+                      <TableHead>申万二级</TableHead>
+                      <TableHead>申万三级</TableHead>
+                    </>
+                  ) : (
+                    stock && <TableHead>申万行业</TableHead>
+                  )}
                   {industry && <TableHead>行业与概念</TableHead>}
                   {!industry && (
                     <>
@@ -257,20 +267,17 @@ export function MarketPage() {
                           {r.symbol} {r.name}
                         </Link>
                       </TableCell>
-                      {stock && (
-                        <TableCell>
-                          {sector?.code ? (
-                            <Link
-                              className="font-medium text-blue-600 hover:underline dark:text-blue-400"
-                              to={"/market?industry=" + encodeURIComponent(sector.code)}
-                            >
-                              {sector.name}
-                            </Link>
-                          ) : (
-                            "—"
+                      {industry
+                        ? industryLevels(sector).map((item) => (
+                            <TableCell key={item.level}>
+                              <IndustryLink {...item} current={industry} />
+                            </TableCell>
+                          ))
+                        : stock && (
+                            <TableCell>
+                              <IndustryLink name={sector?.name} code={sector?.code} />
+                            </TableCell>
                           )}
-                        </TableCell>
-                      )}
                       {industry && (
                         <TableCell className="whitespace-normal">
                           <div className="flex min-w-52 flex-wrap gap-1">

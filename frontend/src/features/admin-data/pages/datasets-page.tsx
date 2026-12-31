@@ -167,6 +167,12 @@ export function MaintenancePage() {
                   </Link>
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild>
+                  <Link to="/admin/data/price-reviews">
+                    <ChartCandlestick />
+                    特殊复权核验
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
                   <Link to="/admin/data/acquisitions">
                     <Database />
                     范围拉取
@@ -443,7 +449,8 @@ function SourcesPage() {
   const query = useDatasets()
   const queryClient = useQueryClient()
   if (query.isLoading) return <LoadingState label="正在加载数据集" />
-  if (query.error) return <ErrorState title="无法加载数据集" message={query.error.message} />
+  if (query.isLoadingError)
+    return <ErrorState title="无法加载数据集" message={query.error.message} />
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
@@ -465,6 +472,12 @@ function SourcesPage() {
                   <Link to="/admin/data/import">
                     <FileUp />
                     上传数据
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <Link to="/admin/data/price-reviews">
+                    <ChartCandlestick />
+                    特殊复权核验
                   </Link>
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild>

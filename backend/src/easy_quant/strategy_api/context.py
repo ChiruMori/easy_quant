@@ -222,9 +222,26 @@ class RuntimeContext:
 
     def security_info(self, symbol: str) -> dict[str, object] | None:
         value = self.library("fundamental.latest", symbol=symbol, dataset="security-status")
-        industry = self.library(
-            "fundamental.latest", symbol=symbol, dataset="sw-industry-memberships"
+        history = self.library(
+            "fundamental.history", symbol=symbol, dataset="sw-industry-memberships"
         )
+        industry = history[-1] if history else None
+        # 旧采集器只有一级。只沿用同一段一级归属内、决策时已可见的细分。
+        if industry and not industry.get("industry_l3_code"):
+            for previous in reversed(history[:-1]):
+                if previous.get("industry_code") != industry.get("industry_code"):
+                    break
+                if previous.get("industry_l3_code"):
+                    industry = {
+                        **industry,
+                        **{
+                            k: v
+                            for k, v in previous.items()
+                            if k.startswith(("industry_l2_", "industry_l3_"))
+                        },
+                        "subindustry_available_at": previous["available_at"],
+                    }
+                    break
         if value is None and industry is None:
             return None
         return {**(value or {}), **(industry or {})}

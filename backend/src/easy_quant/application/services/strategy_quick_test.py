@@ -188,6 +188,10 @@ def _mock_quick_test_inputs(
                 "symbol": symbol,
                 "industry_code": "801010",
                 "industry_name": "Mock行业",
+                "industry_l2_code": "110100",
+                "industry_l2_name": "Mock二级",
+                "industry_l3_code": "110101",
+                "industry_l3_name": "Mock三级",
                 "available_at": datetime.combine(trading_day, time(8), timezone)
                 .astimezone(UTC)
                 .isoformat(),

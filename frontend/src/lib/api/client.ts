@@ -53,11 +53,15 @@ async function performRequest<T>(path: string, options: RequestInit): Promise<T>
     headers.set("X-CSRF-Token", csrfToken)
   }
 
+  const requestToken = csrfToken
   const response = await fetch(`/api/v1${path}`, {
     ...options,
     headers,
     credentials: "same-origin",
   })
+  if (response.status === 401 && !path.startsWith("/auth/") && requestToken === csrfToken) {
+    window.dispatchEvent(new Event("session-expired"))
+  }
   const text = await response.text()
   let body: ApiSuccess<T> | ApiErrorBody | undefined
   if (text) {

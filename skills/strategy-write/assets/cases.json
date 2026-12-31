@@ -1,0 +1,183 @@
+[
+  {
+    "name": "up",
+    "phase": "before_market",
+    "parameters": {},
+    "expected": [
+      [
+        "000001",
+        "buy",
+        "100"
+      ]
+    ],
+    "data": {
+      "universe": [
+        "000001"
+      ],
+      "decision_at": "2025-01-06T09:00:00+08:00",
+      "trading_day": "2025-01-06",
+      "prices": {
+        "000001": [
+          "10",
+          "11",
+          "12",
+          "13",
+          "14"
+        ]
+      },
+      "cash": "200000",
+      "positions": {}
+    }
+  },
+  {
+    "name": "short",
+    "phase": "before_market",
+    "parameters": {},
+    "expected": [],
+    "data": {
+      "universe": [
+        "000001"
+      ],
+      "decision_at": "2025-01-06T09:00:00+08:00",
+      "trading_day": "2025-01-06",
+      "prices": {
+        "000001": [
+          "10",
+          "11"
+        ]
+      },
+      "cash": "200000",
+      "positions": {}
+    }
+  },
+  {
+    "name": "flat",
+    "phase": "before_market",
+    "parameters": {},
+    "expected": [],
+    "data": {
+      "universe": [
+        "000001"
+      ],
+      "decision_at": "2025-01-06T09:00:00+08:00",
+      "trading_day": "2025-01-06",
+      "prices": {
+        "000001": [
+          "10",
+          "10",
+          "10",
+          "10",
+          "10"
+        ]
+      },
+      "cash": "200000",
+      "positions": {}
+    }
+  },
+  {
+    "name": "held",
+    "phase": "before_market",
+    "parameters": {},
+    "expected": [],
+    "data": {
+      "universe": [
+        "000001"
+      ],
+      "decision_at": "2025-01-06T09:00:00+08:00",
+      "trading_day": "2025-01-06",
+      "prices": {
+        "000001": [
+          "10",
+          "11",
+          "12",
+          "13",
+          "14"
+        ]
+      },
+      "cash": "200000",
+      "positions": {
+        "000001": 100
+      }
+    }
+  },
+  {
+    "name": "no cash",
+    "phase": "before_market",
+    "parameters": {},
+    "expected": [],
+    "data": {
+      "universe": [
+        "000001"
+      ],
+      "decision_at": "2025-01-06T09:00:00+08:00",
+      "trading_day": "2025-01-06",
+      "prices": {
+        "000001": [
+          "10",
+          "11",
+          "12",
+          "13",
+          "14"
+        ]
+      },
+      "cash": "0",
+      "positions": {}
+    }
+  },
+  {
+    "name": "trigger",
+    "phase": "on_market",
+    "parameters": {
+      "intraday_buy_price": 10
+    },
+    "expected": [
+      [
+        "000001",
+        "buy",
+        "100"
+      ]
+    ],
+    "data": {
+      "universe": [
+        "000001"
+      ],
+      "decision_at": "2025-01-06T10:00:00+08:00",
+      "trading_day": "2025-01-06",
+      "prices": {
+        "000001": [
+          "10",
+          "10",
+          "10",
+          "10",
+          "10"
+        ]
+      },
+      "cash": "200000",
+      "positions": {}
+    }
+  },
+  {
+    "name": "close",
+    "phase": "after_market",
+    "parameters": {},
+    "expected": [],
+    "data": {
+      "universe": [
+        "000001"
+      ],
+      "decision_at": "2025-01-06T16:00:00+08:00",
+      "trading_day": "2025-01-06",
+      "prices": {
+        "000001": [
+          "10",
+          "10",
+          "10",
+          "10",
+          "10"
+        ]
+      },
+      "cash": "200000",
+      "positions": {}
+    }
+  }
+]

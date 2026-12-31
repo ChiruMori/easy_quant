@@ -12,6 +12,7 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { ApiError } from "@/lib/api/client"
 
 import {
   getInstrument,
@@ -22,6 +23,7 @@ import {
 import { aggregateCandles, type CandlePeriod } from "../candles"
 import { FinancialReportsPanel } from "../components/financial-reports-panel"
 import { FundamentalsPanel } from "../components/fundamentals-panel"
+import { industryLevels } from "../industry-levels"
 import { BoardTags } from "./board-page"
 
 const CandlestickChart = lazy(() =>
@@ -64,12 +66,35 @@ export function InstrumentDetailPage() {
   const bars = useQuery({
     enabled: !isEtf || !!instrument.data,
     queryKey: ["instrument-bars", symbol, appliedRange, priceBasis],
-    queryFn: () => getInstrumentDailyBars(symbol, appliedRange.start, appliedRange.end, priceBasis),
+    staleTime: (query) => (query.state.data?.notice ? 0 : 30_000),
+    queryFn: async () => {
+      const load = (mode: typeof adjustment) =>
+        getInstrumentDailyBars(symbol, appliedRange.start, appliedRange.end, mode)
+      try {
+        return { rows: await load(priceBasis), notice: "" }
+      } catch (error) {
+        if (priceBasis === "raw" || !(error instanceof ApiError) || error.status !== 409)
+          throw error
+        const day = error.details?.ex_date
+        const cause =
+          typeof day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day)
+            ? day + " 的股本或分红变动暂时无法准确复权。"
+            : "所选时间段的复权资料不完整。"
+        return {
+          rows: await load("raw"),
+          notice: cause + "下图显示不复权价格，除权前后可能出现跳变。",
+        }
+      }
+    },
   })
-  const sector = useIndustries(!isIndex && !isEtf).data?.[symbol]
-  const chartData = useMemo(() => aggregateCandles(bars.data ?? [], period), [bars.data, period])
+  const industries = useIndustries(!isIndex && !isEtf)
+  const levels = industryLevels(industries.data?.[symbol]).filter((item) => item.name)
+  const chartData = useMemo(
+    () => aggregateCandles(bars.data?.rows ?? [], period),
+    [bars.data, period],
+  )
   if (instrument.isLoading) return <LoadingState label="正在加载股票详情" />
-  if (instrument.error)
+  if (instrument.isLoadingError)
     return <ErrorState title="无法加载股票详情" message={instrument.error.message} />
   return (
     <div className="flex flex-col gap-5">
@@ -91,10 +116,37 @@ export function InstrumentDetailPage() {
             )}
           </h1>
           {!isIndex && !isEtf && <BoardTags symbol={symbol} />}
-          {sector?.code && (
-            <Link to={"/market?industry=" + encodeURIComponent(sector.code)}>
-              <Badge>{sector.name}</Badge>
-            </Link>
+          {!isIndex && !isEtf && industries.error && (
+            <p role="alert">
+              申万行业暂不可用{" "}
+              <Button variant="outline" size="sm" onClick={() => industries.refetch()}>
+                重试
+              </Button>
+            </p>
+          )}
+          {!isIndex && !isEtf && levels.length > 0 && (
+            <ul aria-label="申万行业" className="my-2 flex flex-wrap gap-1 text-sm">
+              {levels.map((item) => (
+                <li key={item.level}>
+                  <Badge
+                    variant="link"
+                    className="bg-sky-100 text-sky-900 hover:bg-sky-200 hover:text-sky-950 dark:bg-sky-950 dark:text-sky-200 dark:hover:bg-sky-800 dark:hover:text-sky-50"
+                    asChild={!!item.code}
+                  >
+                    {item.code ? (
+                      <Link
+                        className="hover:underline"
+                        to={"/market?industry=" + encodeURIComponent(item.code)}
+                      >
+                        {item.name}
+                      </Link>
+                    ) : (
+                      item.name
+                    )}
+                  </Badge>
+                </li>
+              ))}
+            </ul>
           )}
           <p className="text-muted-foreground">
             {instrument.data?.exchange} · 上市日期 {instrument.data?.listed_on ?? "未知"}
@@ -214,9 +266,13 @@ export function InstrumentDetailPage() {
             )}
             <TabsContent value={priceBasis} className="flex flex-col gap-4">
               <p className="text-sm text-muted-foreground" aria-live="polite">
-                {priceBasis === "raw"
-                  ? "不复权：展示原始成交价格。"
-                  : "复权价格用于研究；成交量、成交额保留实际口径，不代表实际账户收益。"}
+                {bars.data?.notice ? (
+                  <strong className="text-amber-800 dark:text-amber-300">{bars.data.notice}</strong>
+                ) : priceBasis === "raw" ? (
+                  "不复权：展示原始成交价格。"
+                ) : (
+                  "复权价格用于研究；成交量、成交额保留实际口径，不代表实际账户收益。"
+                )}
               </p>
               <ToggleGroup
                 type="single"
@@ -265,7 +321,7 @@ export function InstrumentDetailPage() {
               </form>
               {bars.isLoading ? (
                 <LoadingState label="正在加载日线" />
-              ) : bars.error ? (
+              ) : bars.isLoadingError ? (
                 <div className="flex flex-col items-start gap-3">
                   <ErrorState title="无法加载日线" message={bars.error.message} />
                   <Button

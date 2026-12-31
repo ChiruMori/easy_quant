@@ -225,12 +225,23 @@ test("板块窄屏支持排序、指标切换和证券跳转", async ({ page }) 
 
 test("申万列表展示十个标签并由余数进入个股", async ({ page }) => {
   await login(page)
-  await page.route("**/market-data/industries?industry=801010", (route) =>
+  await page.route("**/market-data/instruments/000001", (route) =>
+    route.fulfill({
+      json: {
+        data: { symbol: "000001", name: "样本", exchange: "深圳证券交易所", status: "active" },
+      },
+    }),
+  )
+  await page.route("**/market-data/industries**", (route) =>
     route.fulfill({
       json: {
         data: {
           "000001": {
             name: "农业",
+            second: "种植业",
+            secondCode: "110100",
+            thirdCode: "110101",
+            third: "种子",
             code: "801010",
             security: "样本",
             extra: 2,
@@ -244,11 +255,31 @@ test("申万列表展示十个标签并由余数进入个股", async ({ page }) 
       },
     }),
   )
+  await page.setViewportSize({ width: 360, height: 800 })
   await page.goto("/market?industry=801010")
+  await expect(page.getByText("种植业")).toBeVisible()
+  await expect(page.getByText("种子")).toBeVisible()
+  await expect(page.getByText(/结果可能存在偏差/)).toBeVisible()
+  await expect(page.getByRole("link", { name: "农业", exact: true })).toHaveCount(0)
+  await page.getByRole("link", { name: "种植业", exact: true }).click()
+  await expect(page.getByRole("heading", { name: "种植业 · 成分证券" })).toBeVisible()
+  await page.getByRole("link", { name: "种子", exact: true }).click()
+  await expect(page.getByRole("heading", { name: "种子 · 成分证券" })).toBeVisible()
+  await expect(page.getByRole("link", { name: "种子", exact: true })).toHaveCount(0)
+  await page.getByRole("link", { name: "农业", exact: true }).click()
   await expect(page.locator('tbody a[href^="/boards/"]')).toHaveCount(10)
   await expect(page.getByRole("link", { name: "板块0" })).toHaveAttribute("href", "/boards/BK0")
   await page.getByText("+2", { exact: true }).click()
   await expect(page).toHaveURL(/instruments\/000001/)
+  const levels = page.getByRole("list", { name: "申万行业" })
+  await expect(levels.getByRole("link")).toHaveCount(3)
+  const tag = levels.getByText("种子", { exact: true })
+  const before = await tag.evaluate((e) => getComputedStyle(e).backgroundColor)
+  await tag.hover()
+  await expect.poll(() => tag.evaluate((e) => getComputedStyle(e).backgroundColor)).not.toBe(before)
+  await expect(tag).toHaveClass(/hover:bg-sky-200/)
+  await tag.click()
+  await expect(page).toHaveURL(/industry=110101/)
 })
 
 for (const section of ["boards", "watches"]) {
@@ -289,3 +320,64 @@ for (const section of ["boards", "watches"]) {
     await expect(rows.first()).toContainText("样本100")
   })
 }
+
+test("窄屏导入 SKILL", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  await login(page)
+  await page.getByText("导入 SKILL").click()
+  const dialog = page.getByRole("dialog")
+  await expect(dialog.getByText("复制提示词")).toBeVisible()
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  const download = page.waitForEvent("download")
+  await dialog.getByText("下载 SKILL").click()
+  expect((await download).suggestedFilename()).toBe("strategy-write.zip")
+})
+test("特殊复权核验支持按股票检索并保存公告依据", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  await login(page)
+  let verified = false
+  await page.route("**/admin/market-data/price-reviews", (route) => {
+    if (route.request().method() === "POST") {
+      expect(route.request().postDataJSON()).toMatchObject({
+        method: "unchanged",
+        symbol: "002086",
+        notice_date: "2023-12-29",
+        revision: "v1",
+      })
+      verified = true
+      return route.fulfill({ json: { data: { saved: true } } })
+    }
+    return route.fulfill({
+      json: {
+        data: [
+          {
+            symbol: "002086",
+            name: "东方海洋",
+            revision: "v1",
+            issue: { ex_date: "2023-12-29", reason: "特殊事件" },
+            previous_day: "2023-12-27",
+            previous_close: "2.87",
+            status: verified ? "verified" : "pending",
+            history: [],
+          },
+        ],
+      },
+    })
+  })
+  await page.goto("/admin/data/price-reviews")
+  await page.getByLabel("搜索事件").fill("002086")
+  await page.getByRole("button", { name: "核验", exact: true }).click()
+  await page.getByLabel("不调整价格").check()
+  await page.getByLabel("公告日期").fill("2023-12-29")
+  await page.getByLabel("公告标题").fill("测试公告编号")
+  await page.getByText("确认保存").click()
+  const status = page.getByRole("combobox", { name: "核验状态" })
+  await expect(status).toHaveText("待处理 0")
+  await status.click()
+  await page.getByRole("option", { name: "已核验 1" }).click()
+  await expect(page.getByText("查看与更正")).toBeVisible()
+  await status.click()
+  await page.getByRole("option", { name: "全部 1" }).click()
+  await expect(status).toHaveText("全部 1")
+  await expect(page.getByLabel("搜索事件")).toHaveValue("002086")
+})

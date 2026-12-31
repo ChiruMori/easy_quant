@@ -23,7 +23,8 @@ export function InvitationsPage() {
   const [token, setToken] = useState("")
   const [error, setError] = useState("")
   if (query.isLoading) return <LoadingState label="正在加载邀请码" />
-  if (query.error) return <ErrorState title="无法加载邀请码" message={query.error.message} />
+  if (query.isLoadingError)
+    return <ErrorState title="无法加载邀请码" message={query.error.message} />
   return (
     <div className="flex flex-col gap-5">
       {error && <ErrorState title="无法签发邀请码" message={error} />}

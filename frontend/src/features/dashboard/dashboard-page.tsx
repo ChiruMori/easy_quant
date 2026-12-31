@@ -13,6 +13,8 @@ import { BacktestTable } from "@/features/backtests/components/backtest-table"
 import { listLive } from "@/features/live-tracking/api"
 import { listStrategies } from "@/features/strategies/api"
 
+import { SkillImport } from "./skill-import"
+
 const workflow = [
   {
     to: "/strategies",
@@ -38,7 +40,7 @@ export function DashboardPage() {
   const strategies = useQuery({ queryKey: ["strategies"], queryFn: listStrategies })
   const backtests = useQuery({ queryKey: ["backtests"], queryFn: listBacktests })
   const live = useQuery({ queryKey: ["live-instances"], queryFn: listLive })
-  const error = strategies.error ?? backtests.error ?? live.error
+  const error = [strategies, backtests, live].find((q) => q.isLoadingError)?.error
   if (error)
     return (
       <div className="flex flex-col items-start gap-4">
@@ -55,7 +57,7 @@ export function DashboardPage() {
         </Button>
       </div>
     )
-  if (!strategies.isSuccess || !backtests.isSuccess || !live.isSuccess)
+  if (!strategies.data || !backtests.data || !live.data)
     return <LoadingState label="正在加载工作台概览" />
   const completed = backtests.data.filter((run) => run.status === "succeeded").length
   const active = live.data.filter((instance) => instance.status === "active").length
@@ -64,7 +66,12 @@ export function DashboardPage() {
       <PageHeader
         title="研究概览"
         description="从策略研究到实际跟踪，掌握当前工作进展。"
-        actions={<IconLink icon={Plus} label="创建回测" to="/backtests/new" />}
+        actions={
+          <>
+            <SkillImport />
+            <IconLink icon={Plus} label="创建回测" to="/backtests/new" />
+          </>
+        }
       />
       <div className="grid gap-4 sm:grid-cols-3">
         <MetricCard
