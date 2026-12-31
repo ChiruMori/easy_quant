@@ -40,7 +40,7 @@ export function DashboardPage() {
   const strategies = useQuery({ queryKey: ["strategies"], queryFn: listStrategies })
   const backtests = useQuery({ queryKey: ["backtests"], queryFn: listBacktests })
   const live = useQuery({ queryKey: ["live-instances"], queryFn: listLive })
-  const error = strategies.error ?? backtests.error ?? live.error
+  const error = [strategies, backtests, live].find((q) => q.isLoadingError)?.error
   if (error)
     return (
       <div className="flex flex-col items-start gap-4">
@@ -57,7 +57,7 @@ export function DashboardPage() {
         </Button>
       </div>
     )
-  if (!strategies.isSuccess || !backtests.isSuccess || !live.isSuccess)
+  if (!strategies.data || !backtests.data || !live.data)
     return <LoadingState label="正在加载工作台概览" />
   const completed = backtests.data.filter((run) => run.status === "succeeded").length
   const active = live.data.filter((instance) => instance.status === "active").length

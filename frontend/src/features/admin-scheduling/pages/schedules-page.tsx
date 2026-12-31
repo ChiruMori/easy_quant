@@ -59,7 +59,8 @@ export function SchedulesPage() {
   const [runKeys] = useState(() => new Map<string, string>())
   const refresh = () => client.invalidateQueries({ queryKey: ["admin", "schedules"] })
   if (query.isLoading) return <LoadingState label="正在加载定时任务" />
-  if (query.error) return <ErrorState title="无法加载定时任务" message={query.error.message} />
+  if (query.isLoadingError)
+    return <ErrorState title="无法加载定时任务" message={query.error.message} />
   return (
     <div className="flex flex-col gap-5">
       <div>

@@ -23,7 +23,7 @@ export function UsersPage() {
     onSuccess: () => client.invalidateQueries({ queryKey: ["admin", "users"] }),
   })
   if (query.isLoading) return <LoadingState label="正在加载用户" />
-  if (query.error) return <ErrorState title="无法加载用户" message={query.error.message} />
+  if (query.isLoadingError) return <ErrorState title="无法加载用户" message={query.error.message} />
   return (
     <div className="flex flex-col gap-4">
       <div>

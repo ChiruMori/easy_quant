@@ -34,7 +34,7 @@ export function BoardTags({ symbol }: { symbol: string }) {
     queryKey: ["board-tags", symbol],
     queryFn: () => apiRequest<Tag[]>("/market-data/board-tags/" + symbol),
   })
-  if (q.error)
+  if (q.isLoadingError)
     return (
       <Button variant="outline" onClick={() => q.refetch()}>
         板块加载失败，重试
@@ -151,7 +151,7 @@ export function BoardPage({ watch = false }: { watch?: boolean }) {
   const tableStart = useRef<HTMLDivElement>(null)
   const pageSize = 100
   const [order, setOrder] = useState(-1)
-  if (q.error) return <Button onClick={() => q.refetch()}>板块加载失败，点击重试</Button>
+  if (q.isLoadingError) return <Button onClick={() => q.refetch()}>板块加载失败，点击重试</Button>
   if (!q.data)
     return (
       <div role="status" className="h-48 animate-pulse rounded-xl bg-muted p-6">

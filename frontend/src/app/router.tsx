@@ -43,7 +43,7 @@ function LiveDetailRoute() {
     staleTime: 0,
     gcTime: 0,
   })
-  if (query.error)
+  if (query.isLoadingError)
     return (
       <div className="flex flex-col items-start gap-4">
         <ErrorState title="无法加载实盘实例" message={query.error.message} />
@@ -67,7 +67,7 @@ function BacktestDetailRoute() {
     refetchInterval: (result) =>
       ["queued", "running"].includes(result.state.data?.status ?? "") ? 1000 : false,
   })
-  if (query.error) return <ErrorState title="无法加载回测" message={query.error.message} />
+  if (query.isLoadingError) return <ErrorState title="无法加载回测" message={query.error.message} />
   return query.data ? (
     <BacktestDetailPage run={query.data} />
   ) : (

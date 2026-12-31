@@ -119,3 +119,47 @@ test("策略版本分页、草稿编辑、锁定复制、模板确认与公共�
   )
   await page.screenshot({ path: testInfo.outputPath("strategy-editor-360.png"), fullPage: true })
 })
+
+test("后台刷新失败与重新登录均保留未保存的策略", async ({ page }) => {
+  await page.goto("/login")
+  await page.getByLabel("用户名").fill("admin")
+  await page.getByLabel("密码").fill("change-this-admin-password")
+  await page.getByRole("button", { name: "登录", exact: true }).click()
+  await expect(page).toHaveURL(/\/$/)
+  let status = 200
+  await page.route("**/api/v1/strategies/mock/versions/one", (route) =>
+    route.fulfill({
+      status,
+      json:
+        status === 200
+          ? {
+              data: {
+                id: "mock",
+                version_id: "one",
+                source_code: source,
+                name: "原始名称",
+                number: 1,
+                state: "draft",
+                revision: 1,
+              },
+            }
+          : { error: { code: "authentication_required", message: "请求失败" } },
+    }),
+  )
+  await page.goto("/strategies/mock/versions/one/edit")
+  const name = page.locator("#strategy-name")
+  await name.fill("尚未保存的输入")
+  status = 503
+  await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")))
+  await expect(page.getByText(/部分数据未能刷新/)).toBeVisible()
+  await expect(name).toHaveValue("尚未保存的输入")
+  status = 401
+  await page.getByRole("button", { name: "重试刷新" }).click()
+  const dialog = page.getByRole("dialog", { name: "登录已过期" })
+  await expect(dialog).toBeVisible()
+  status = 200
+  await dialog.getByLabel("登录密码").fill("change-this-admin-password")
+  await dialog.getByRole("button", { name: "重新登录" }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(name).toHaveValue("尚未保存的输入")
+})

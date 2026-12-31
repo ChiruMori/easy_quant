@@ -215,7 +215,7 @@ export function MarketPage() {
           </Button>
         </p>
       )}
-      {result.isError ? (
+      {result.isLoadingError ? (
         <p role="alert">
           列表读取失败 <Button onClick={() => result.refetch()}>重试</Button>
         </p>

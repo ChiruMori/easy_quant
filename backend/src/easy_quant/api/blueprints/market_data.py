@@ -80,9 +80,12 @@ def daily_bars_response(symbol: str):
                 if request.args.get("as_of")
                 else container.authentication.clock.now()
             )
-            rows = CorporateActionBook(
+            book = CorporateActionBook(
                 runtime_snapshot(container.market_data, [normalized])["corporate_actions"]
-            ).adjust(
+            )
+            if not request.args.get("as_of"):
+                book = book.for_chart(normalized, rows, as_of)
+            rows = book.adjust(
                 rows,
                 normalized,
                 as_of,

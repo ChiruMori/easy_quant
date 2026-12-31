@@ -13,7 +13,8 @@ import { BacktestTable } from "../components/backtest-table"
 export function BacktestListPage() {
   const query = useQuery({ queryKey: ["backtests"], queryFn: listBacktests })
   if (query.isLoading) return <LoadingState label="正在加载回测记录" />
-  if (query.error) return <ErrorState title="无法加载回测记录" message={query.error.message} />
+  if (query.isLoadingError)
+    return <ErrorState title="无法加载回测记录" message={query.error.message} />
   const runs = query.data ?? []
   return (
     <div className="flex flex-col gap-6">

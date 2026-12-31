@@ -443,7 +443,8 @@ function SourcesPage() {
   const query = useDatasets()
   const queryClient = useQueryClient()
   if (query.isLoading) return <LoadingState label="正在加载数据集" />
-  if (query.error) return <ErrorState title="无法加载数据集" message={query.error.message} />
+  if (query.isLoadingError)
+    return <ErrorState title="无法加载数据集" message={query.error.message} />
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
