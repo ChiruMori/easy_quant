@@ -290,7 +290,9 @@ def industries():
             }
     for item in store.list_instruments():
         key = str(item["symbol"])
-        if key in latest:
+        if item.get("status") == "delisted":
+            latest.pop(key, None)
+        elif key in latest:
             latest[key]["security"] = item.get("name", "")
     industry = request.args.get("industry")
     if industry:

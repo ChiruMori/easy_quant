@@ -425,3 +425,31 @@ def test_full_security_refresh_marks_missing_instruments_delisted() -> None:
     service.sync("securities")
     assert instruments["000001"]["status"] == "active"
     assert instruments["000002"] == {"symbol": "000002", "name": "退市股票", "status": "delisted"}
+
+
+def test_sw_sync_preserves_snapshot_and_appends_only_visible_changes():
+    store = InMemoryMarketDataStore({}, {}, set())
+    key = "sw-industry-memberships"
+    snapshot = {
+        "symbol": "000001",
+        "industry_code": "801780",
+        "record_key": "legacy",
+        "available_at": "2026-09-23T09:00:00+08:00",
+    }
+    store.upsert_records(key, [snapshot])
+    rows = [
+        {
+            "symbol": "000001",
+            "industry_code": "801780",
+            "industry_l3_code": "480301",
+            "effective_date": "2021-07-30",
+        },
+        {"symbol": "000001", "industry_code": "801010", "effective_date": "2026-10-01"},
+    ]
+    service = MarketDataSyncService({key: FakeAcquisition(rows)}, store)
+    day = date(2026, 10, 1)
+    assert service.sync(key, end_day=day)["record_count"] == 2
+    assert service.sync(key, end_day=day)["record_count"] == 0
+    data = store.list_records(key)
+    assert len(data) == 3 and snapshot in data
+    assert {r["industry_code"] for r in data} == {"801780"}

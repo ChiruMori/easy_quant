@@ -41,7 +41,15 @@ api = json.loads(
     encoding="utf8",
 )
 with ZipFile(root / "frontend/public/strategy_write.zip", "w") as archive:
-    for name in ("SKILL.md", "example.py", "template.py", "lib_api.md", "factor_list.md"):
+    for name in (
+        "SKILL.md",
+        "example.py",
+        "template.py",
+        "lib_api.md",
+        "factor_list.md",
+        "verify.py",
+        "cases.json",
+    ):
         archive.writestr(
             ZipInfo("strategy_write/" + name),
             (folder / name).read_text(encoding="utf8"),

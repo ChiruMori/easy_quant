@@ -82,7 +82,7 @@ name — 申万一级行业股票池
 
 signature — context.securities(industry=None)
 
-description — 按申万一级行业代码筛选股票池；仅采集后可见，未完整核验历史变动和公告时间，可能缺失或滞后。用当前成分回测过去会引入未来信息。
+description — 按申万一级行业代码筛选股票池；首次按申万计入日的次日零点（上海时间）重建，后续变动按采集时点追加。非公告级 PIT，仍可能有事后修订、缺失或延迟。用当前成分回测过去会引入未来信息。
 
 parameters — industry：行业代码字符串；省略则返回股票池。
 
@@ -100,7 +100,7 @@ name — 证券风险信息
 
 signature — context.security_info(symbol)
 
-description — 读取当前可见的证券及行业快照，包含 is_st、status、listed_on、industry_code（一级）、industry_l2_code、industry_l3_code 及对应名称 industry_name、industry_l2_name、industry_l3_name。仅采集后可见，未完整核验历史变动和公告时间，可能缺失或滞后。用当前成分回测过去会引入未来信息。
+description — 读取当前可见的证券及行业快照，包含 is_st、status、listed_on、industry_code（一级）、industry_l2_code、industry_l3_code （后二者为分类码，非指数代码）及对应名称 industry_name、industry_l2_name、industry_l3_name。旧版二三级名称可能为空。effective_date 为计入或名称切换日，name_transition 标记名称切换，availability_basis 区分历史重建和实际观察，原有快照可能缺少这些字段。首次按申万计入日的次日零点（上海时间）重建，后续变动按采集时点追加。非公告级 PIT，仍可能有事后修订、缺失或延迟。用当前成分回测过去会引入未来信息。
 
 parameters — symbol：证券代码。
 

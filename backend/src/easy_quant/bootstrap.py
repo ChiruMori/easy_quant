@@ -159,7 +159,7 @@ def _default_datasets() -> list[dict[str, Any]]:
         {
             "key": "sw-industry-memberships",
             "name": "申万一至三级行业成分",
-            "description": "当前分类快照，按实际采集时点可见，不伪造历史行业归属",
+            "description": "申万历史按计入日次日重建，后续按采集时点追加，非公告级 PIT",
             "sources": [{"key": "akshare", "name": "AKShare", "enabled": True}],
         },
         {
@@ -534,35 +534,10 @@ def _build_market_data_sync(container: Container, raw_cache: Any) -> MarketDataS
 
     pledge_em = EastMoneyPledgeSource(data_client(timeout=20.0, trust_env=False))
 
-    from easy_quant.infrastructure.data_sources.sw import enrich_industries
+    from easy_quant.infrastructure.data_sources.sw import download
 
     def industry_memberships(**_parameters):
-
-        rows = []
-        before_data_request()
-        catalog = ak.index_realtime_sw(symbol="一级行业")
-        codes = catalog["指数代码"].astype(str).str.split(".").str[0]
-        if len(codes) != 31 or codes.nunique() != 31 or not codes.str.fullmatch(r"801\d{3}").all():
-            raise ValueError("申万一级行业目录不完整")
-        for code, name in zip(codes, catalog["指数名称"], strict=True):
-            before_data_request()
-            members = ak.index_component_sw(symbol=code)
-            if members.empty:
-                raise ValueError(f"申万行业 {code} 成分为空")
-            for _, member in members.iterrows():
-                rows.append(
-                    {
-                        "symbol": str(member["证券代码"]).zfill(6),
-                        "industry_code": code,
-                        "industry_name": str(name),
-                        "classification": "sw",
-                        "level": 1,
-                    }
-                )
-        if not rows:
-            raise ValueError("申万行业成分为空")
-        enrich_industries(rows, ak, before_data_request)
-        return pd.DataFrame(rows)
+        return pd.DataFrame(download(before_data_request))
 
     industry_ak = AkShareSource({"sw-industry-memberships": industry_memberships})
 

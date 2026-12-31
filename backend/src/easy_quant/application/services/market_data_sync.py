@@ -123,10 +123,41 @@ class MarketDataSyncService:
             return sync_financial(
                 self, dataset_key, symbols or [], start_day, end_day, force, source_keys
             )
+        if dataset_key == "sw-industry-memberships":
+            from easy_quant.application.services.sw_history import industry_changes
+
+            if end_day is None:
+                raise ValueError("同步行业需要结束日期")
+            events, attempts, source, stamp = self._acquire(
+                dataset_key,
+                {"date": end_day.isoformat(), "format": "sw-history-v1"},
+                force,
+                source_keys,
+            )
+            if not isinstance(events, list) or not events:
+                raise ValueError("申万历史为空")
+            wanted = set(symbols or [])
+            changes = industry_changes(
+                [r for r in events if not wanted or r["symbol"] in wanted],
+                self.store.list_records(dataset_key),
+                stamp,
+            )
+            changes = [
+                r
+                for r in changes
+                if (not start_day or r["available_at"][:10] >= start_day.isoformat())
+                and r["available_at"][:10] <= end_day.isoformat()
+            ]
+            overwritten = self.store.upsert_records(dataset_key, changes) if changes else 0
+            return {
+                "record_count": len(changes),
+                "overwritten": overwritten,
+                "attempts": attempts,
+                "source_keys": [source],
+            }
         if dataset_key in {
             "market-values",
             "pledge-ratios",
-            "sw-industry-memberships",
         }:
             if end_day is None:
                 raise ValueError("同步基本面数据需要结束日期作为数据时点")
@@ -589,7 +620,7 @@ class MarketDataSyncService:
                     or row.get("日期")
                     or fetched_at.date()
                 )
-                if dataset_key in {"market-values", "sw-industry-memberships"}:
+                if dataset_key == "market-values":
                     raw_day = fetched_at.date()
                 available_day = date.fromisoformat(str(raw_day)[:10])
                 if start_day and available_day < start_day:
