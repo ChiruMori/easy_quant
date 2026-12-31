@@ -13,6 +13,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { apiRequest } from "@/lib/api/client"
 
 const endpoint = "/admin/market-data/price-reviews"
@@ -106,8 +113,11 @@ function ReviewForm({ item, close }: { item: Item; close: () => void }) {
           </fieldset>
           {method === "reference" && (
             <label htmlFor="reference_price">
-              公告除权参考价（元，请勿填入开盘价）
+              公告除权参考价（元）
               <Input required id="reference_price" name="reference_price" inputMode="decimal" />
+              <span className="text-muted-foreground">
+                请按公告核对生效日和适用条件，勿填实际开盘价、收盘价或复权比例。
+              </span>
             </label>
           )}
           {method !== "reopen" && (
@@ -176,20 +186,16 @@ export function PriceReviewsPage() {
         }
       />
       <div className="flex flex-wrap gap-2">
-        {[
-          ["pending", "待处理 " + (all.length - done)],
-          ["verified", "已核验 " + done],
-          ["all", "全部 " + all.length],
-        ].map(([key, label]) => (
-          <Button
-            size="sm"
-            variant={filter === key ? "default" : "outline"}
-            key={key}
-            onClick={() => setFilter(key)}
-          >
-            {label}
-          </Button>
-        ))}
+        <Select value={filter} onValueChange={setFilter}>
+          <SelectTrigger aria-label="核验状态" className="w-36">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="pending">待处理 {all.length - done}</SelectItem>
+            <SelectItem value="verified">已核验 {done}</SelectItem>
+            <SelectItem value="all">全部 {all.length}</SelectItem>
+          </SelectContent>
+        </Select>
         <Input
           className="max-w-xs"
           aria-label="搜索事件"
