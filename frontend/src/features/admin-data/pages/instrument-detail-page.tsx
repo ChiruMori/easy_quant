@@ -129,7 +129,8 @@ export function InstrumentDetailPage() {
               {levels.map((item) => (
                 <li key={item.level}>
                   <Badge
-                    className="bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-200"
+                    variant="link"
+                    className="bg-sky-100 text-sky-900 hover:bg-sky-200 hover:text-sky-950 dark:bg-sky-950 dark:text-sky-200 dark:hover:bg-sky-800 dark:hover:text-sky-50"
                     asChild={!!item.code}
                   >
                     {item.code ? (

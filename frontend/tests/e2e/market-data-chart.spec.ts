@@ -273,7 +273,12 @@ test("申万列表展示十个标签并由余数进入个股", async ({ page }) 
   await expect(page).toHaveURL(/instruments\/000001/)
   const levels = page.getByRole("list", { name: "申万行业" })
   await expect(levels.getByRole("link")).toHaveCount(3)
-  await levels.getByText("种子", { exact: true }).click()
+  const tag = levels.getByText("种子", { exact: true })
+  const before = await tag.evaluate((e) => getComputedStyle(e).backgroundColor)
+  await tag.hover()
+  await expect.poll(() => tag.evaluate((e) => getComputedStyle(e).backgroundColor)).not.toBe(before)
+  await expect(tag).toHaveClass(/hover:bg-sky-200/)
+  await tag.click()
   await expect(page).toHaveURL(/industry=110101/)
 })
 
@@ -326,4 +331,46 @@ test("窄屏导入 SKILL", async ({ page }) => {
   const download = page.waitForEvent("download")
   await dialog.getByText("下载 SKILL").click()
   expect((await download).suggestedFilename()).toBe("strategy-write.zip")
+})
+test("特殊复权核验支持按股票检索并保存公告依据", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  await login(page)
+  let verified = false
+  await page.route("**/admin/market-data/price-reviews", (route) => {
+    if (route.request().method() === "POST") {
+      expect(route.request().postDataJSON()).toMatchObject({
+        method: "unchanged",
+        symbol: "002086",
+        notice_date: "2023-12-29",
+        revision: "v1",
+      })
+      verified = true
+      return route.fulfill({ json: { data: { saved: true } } })
+    }
+    return route.fulfill({
+      json: {
+        data: [
+          {
+            symbol: "002086",
+            name: "东方海洋",
+            revision: "v1",
+            issue: { ex_date: "2023-12-29", reason: "特殊事件" },
+            previous_day: "2023-12-27",
+            previous_close: "2.87",
+            status: verified ? "verified" : "pending",
+            history: [],
+          },
+        ],
+      },
+    })
+  })
+  await page.goto("/admin/data/price-reviews")
+  await page.getByLabel("搜索事件").fill("002086")
+  await page.getByRole("button", { name: "核验", exact: true }).click()
+  await page.getByLabel("不调整价格").check()
+  await page.getByLabel("公告日期").fill("2023-12-29")
+  await page.getByLabel("公告标题").fill("测试公告编号")
+  await page.getByText("确认保存").click()
+  await expect(page.getByText("已核验 1")).toBeVisible()
+  await expect(page.getByText("待处理 0")).toBeVisible()
 })

@@ -167,6 +167,12 @@ export function MaintenancePage() {
                   </Link>
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild>
+                  <Link to="/admin/data/price-reviews">
+                    <ChartCandlestick />
+                    特殊复权核验
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
                   <Link to="/admin/data/acquisitions">
                     <Database />
                     范围拉取
@@ -466,6 +472,12 @@ function SourcesPage() {
                   <Link to="/admin/data/import">
                     <FileUp />
                     上传数据
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <Link to="/admin/data/price-reviews">
+                    <ChartCandlestick />
+                    特殊复权核验
                   </Link>
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild>

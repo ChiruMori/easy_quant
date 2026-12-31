@@ -9,6 +9,7 @@ import { DatasetsPage } from "@/features/admin-data/pages/datasets-page"
 import { ImportPage } from "@/features/admin-data/pages/import-page"
 import { InstrumentDetailPage } from "@/features/admin-data/pages/instrument-detail-page"
 import { MarketPage } from "@/features/admin-data/pages/market-page"
+import { PriceReviewsPage } from "@/features/admin-data/pages/price-reviews-page"
 import { WatchPage } from "@/features/admin-data/pages/watch-page"
 import { AdminDashboardPage } from "@/features/admin-scheduling/pages/admin-dashboard-page"
 import { AuditPage } from "@/features/admin-scheduling/pages/audit-page"
@@ -118,6 +119,14 @@ const router = createBrowserRouter([
         element: (
           <AdminGuard>
             <Navigate to="/admin/data?tab=indices" replace />
+          </AdminGuard>
+        ),
+      },
+      {
+        path: "admin/data/price-reviews",
+        element: (
+          <AdminGuard>
+            <PriceReviewsPage />
           </AdminGuard>
         ),
       },
