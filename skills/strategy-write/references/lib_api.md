@@ -306,13 +306,13 @@ example — bars = context.library('market.daily-bars', symbol=symbol)
 
 runtime — 回测预热后只读快照，遵守 available_at；原始数据必须使用 library；factor 仅计算因子。
 
-## context.library('financial.income-statements', symbol, period='all')
+## context.library('financial.income-statements', symbol=symbol, period='all')
 
 key — financial-reports
 
 name — 年报、季报与基本面
 
-signature — context.library('financial.income-statements', symbol, period='all')
+signature — context.library('financial.income-statements', symbol=symbol, period='all')
 
 description — 八类入口：financial.balance-sheets/income-statements/cash-flow-statements/financial-indicators/company-profiles/dividend-plans/shareholder-counts/business-compositions。
 
@@ -343,3 +343,127 @@ output — 事件列表：event_id、record_key、ex_date、price_ratio、share_
 example — events = context.corporate_actions('000001')
 
 runtime — 不暴露未来生效事件；现金和股份分量用于价格换算，不替代实际权益账本。按event_id与record_key幂等处理；范围内未知事件会报错，已处理源条款修订须复核。
+
+## context.record_map(dataset, *, annual_years=None)
+
+按证券代码返回已可见记录列表的映射。annual_years 可指定 1–20 年的年报回看范围。
+
+## market.daily-bars K 线
+
+读取截至 as_of 可见的日线 K 线
+
+参数 {'symbol': '证券代码'} 默认 {}
+
+输出 K 线序列
+
+`context.library('market.daily-bars', symbol='000001')`
+
+## market.value 市值
+
+读取最新可见市值
+
+参数 {'symbol': '证券代码'} 默认 {}
+
+输出 市值记录
+
+`context.library('market.value', symbol='000001')`
+
+## fundamental.latest 最新基本面记录
+
+读取指定基本面数据集截至决策时点的最新记录
+
+参数 {'symbol': '证券代码', 'dataset': '基本面数据集'} 默认 {}
+
+输出 最新记录或空值
+
+`context.library('fundamental.latest', symbol='000001', dataset='valuation-indicators')`
+
+## fundamental.history 历史基本面记录
+
+按可获知时间读取财务、估值、质押等历史记录
+
+参数 {'symbol': '证券代码', 'dataset': '基本面数据集'} 默认 {}
+
+输出 历史记录序列
+
+`context.library('fundamental.history', symbol='000001', dataset='financial-indicators')`
+
+## financial.balance-sheets 资产负债表
+
+按决策时点读取各报告期当时可见版本；保留来源与修订信息，不按最初公告倒灌修订值。金额元、比例百分数，利润/现金流为累计口径。
+
+参数 {'symbol': '股票代码', 'period': 'all（默认）、annual（年报）、quarterly（非年报）'} 默认 {'period': 'all'}
+
+输出 按报告期升序的记录序列；period可传all/annual/quarterly（非年报），无数据为[]
+
+`context.library('financial.balance-sheets', symbol='000001', period='annual')`
+
+## financial.income-statements 利润表
+
+按决策时点读取各报告期当时可见版本；保留来源与修订信息，不按最初公告倒灌修订值。金额元、比例百分数，利润/现金流为累计口径。
+
+参数 {'symbol': '股票代码', 'period': 'all（默认）、annual（年报）、quarterly（非年报）'} 默认 {'period': 'all'}
+
+输出 按报告期升序的记录序列；period可传all/annual/quarterly（非年报），无数据为[]
+
+`context.library('financial.income-statements', symbol='000001', period='annual')`
+
+## financial.cash-flow-statements 现金流量表
+
+按决策时点读取各报告期当时可见版本；保留来源与修订信息，不按最初公告倒灌修订值。金额元、比例百分数，利润/现金流为累计口径。
+
+参数 {'symbol': '股票代码', 'period': 'all（默认）、annual（年报）、quarterly（非年报）'} 默认 {'period': 'all'}
+
+输出 按报告期升序的记录序列；period可传all/annual/quarterly（非年报），无数据为[]
+
+`context.library('financial.cash-flow-statements', symbol='000001', period='annual')`
+
+## financial.financial-indicators 主要财务指标
+
+按决策时点读取各报告期当时可见版本；保留来源与修订信息，不按最初公告倒灌修订值。金额元、比例百分数，利润/现金流为累计口径。
+
+参数 {'symbol': '股票代码', 'period': 'all（默认）、annual（年报）、quarterly（非年报）'} 默认 {'period': 'all'}
+
+输出 按报告期升序的记录序列；period可传all/annual/quarterly（非年报），无数据为[]
+
+`context.library('financial.financial-indicators', symbol='000001', period='annual')`
+
+## financial.company-profiles 公司概况
+
+按决策时点读取各报告期当时可见版本；保留来源与修订信息，不按最初公告倒灌修订值。金额元、比例百分数，利润/现金流为累计口径。
+
+参数 {'symbol': '股票代码', 'period': 'all（默认）、annual（年报）、quarterly（非年报）'} 默认 {'period': 'all'}
+
+输出 按报告期升序的记录序列；period可传all/annual/quarterly（非年报），无数据为[]
+
+`context.library('financial.company-profiles', symbol='000001', period='annual')`
+
+## financial.dividend-plans 分红送配
+
+按决策时点读取各报告期当时可见版本；保留来源与修订信息，不按最初公告倒灌修订值。金额元、比例百分数，利润/现金流为累计口径。
+
+参数 {'symbol': '股票代码', 'period': 'all（默认）、annual（年报）、quarterly（非年报）'} 默认 {'period': 'all'}
+
+输出 按报告期升序的记录序列；period可传all/annual/quarterly（非年报），无数据为[]
+
+`context.library('financial.dividend-plans', symbol='000001', period='annual')`
+
+## financial.shareholder-counts 股东户数与股本
+
+按决策时点读取各报告期当时可见版本；保留来源与修订信息，不按最初公告倒灌修订值。金额元、比例百分数，利润/现金流为累计口径。
+
+参数 {'symbol': '股票代码', 'period': 'all（默认）、annual（年报）、quarterly（非年报）'} 默认 {'period': 'all'}
+
+输出 按报告期升序的记录序列；period可传all/annual/quarterly（非年报），无数据为[]
+
+`context.library('financial.shareholder-counts', symbol='000001', period='annual')`
+
+## financial.business-compositions 主营构成
+
+按决策时点读取各报告期当时可见版本；保留来源与修订信息，不按最初公告倒灌修订值。金额元、比例百分数，利润/现金流为累计口径。
+
+参数 {'symbol': '股票代码', 'period': 'all（默认）、annual（年报）、quarterly（非年报）'} 默认 {'period': 'all'}
+
+输出 按报告期升序的记录序列；period可传all/annual/quarterly（非年报），无数据为[]
+
+`context.library('financial.business-compositions', symbol='000001', period='annual')`

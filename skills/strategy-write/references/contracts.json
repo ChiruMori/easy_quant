@@ -1,0 +1,1726 @@
+{
+  "factor": {
+    "MACD": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "adjusted_sharpe_750d": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "alpha101_1": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "alpha101_10": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "alpha101_101": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "alpha101_11": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "alpha101_12": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "alpha101_13": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "alpha101_14": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "alpha101_15": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "alpha101_16": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "alpha101_17": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "alpha101_18": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "alpha101_19": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "alpha101_2": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "alpha101_20": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "alpha101_22": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "alpha101_23": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "alpha101_25": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "alpha101_3": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "alpha101_33": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "alpha101_34": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "alpha101_4": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "alpha101_41": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "alpha101_5": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "alpha101_52": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "alpha101_53": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "alpha101_54": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "alpha101_57": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "alpha101_6": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "alpha101_7": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "alpha101_8": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "alpha101_9": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "alpha_1000d_000300": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "alpha_125d_000300": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "alpha_1320d_000001": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "alpha_250d_000300": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "alpha_500d_000300": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "alpha_528d_000001": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "alpha_792d_000001": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "amount_ma_20d": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "asset_turnover": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "beta_1000d_000300": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "beta_125d_000300": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "beta_1320d_000001": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "beta_250d_000300": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "beta_500d_000300": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "beta_60d_000300": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "beta_consistency_1320d_000300": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "cash_profit_ratio": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "current_ratio": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "days_beyond_upper_lower_21d": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "days_down_up": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "de": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "dea": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "debt_asset_ratio": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "dif": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "earnings_cut_to_market": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "earnings_to_price": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "eps_y": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "equity_turnover": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "financial.cap": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "financial.debt": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "financial.dy": {
+      "args": [
+        "symbol",
+        "days"
+      ],
+      "defaults": {
+        "days": 365
+      },
+      "integers": [
+        "days"
+      ]
+    },
+    "financial.growth": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "financial.holders": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "financial.pb": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "financial.pe": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "financial.pr": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "financial.risk": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "financial.roe_min": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "financial_leverage": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "float_size": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "high_low_126d": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "high_low_21d": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "high_low_252d": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "high_low_42d": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "high_low_63d": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "inventory_turnover": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "log_price": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "ma_20d": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "market_value_leverage": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "ncf_to_market": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "nl_size": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "np_to_inventory_yoy": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "npm_q": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "npm_ttm": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "npm_y": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "ocf_to_market": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "opm_ttm": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "opm_y": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "opt_tpro": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "price_dist": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "price_position_ir_60d": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "quick_ratio": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "receivable_turnover": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "return_126d": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "return_21d": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "return_252d": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "return_42d": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "return_5d": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "return_63d": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "return_std_126d": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "return_std_21d": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "return_std_252d": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "return_std_42d": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "return_std_63d": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "roa_q": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "roa_ttm": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "roa_y": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "roe_ttm": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "roe_y": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "rsi": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "rsrs": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "sales_to_market": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "sharpe_60d": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "sharpe_750d": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "sigma_1320d_000001": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "sigma_1320d_000300": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "size": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "stat.expected-return": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "sum_abs_rtn_amount_20d": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "technical.above150": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.above200": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.above50": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.breakout": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.bull": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.c3": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.contract": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.cross20": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.cross50": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.cs": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.cs_accel": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.cs_cross": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.diverge": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.dual_high": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.h1": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.h1_mid": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.h1_strong": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.h1_weak": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.high120": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.high250": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.high60": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.hot": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.ib": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.ibs": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.joc": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.low20": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.low250": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.low_vol": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.lps": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.ma": {
+      "args": [
+        "symbol",
+        "window"
+      ],
+      "defaults": {
+        "window": 5
+      },
+      "integers": [
+        "window"
+      ]
+    },
+    "technical.macd": {
+      "args": [
+        "symbol",
+        "fast",
+        "slow",
+        "signal"
+      ],
+      "defaults": {
+        "fast": 12,
+        "signal": 9,
+        "slow": 26
+      },
+      "integers": [
+        "fast",
+        "slow",
+        "signal"
+      ]
+    },
+    "technical.minervini": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.mvp": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.mvp_loose": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.near_break": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.new3c": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.nr4": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.nr7": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.oversold_drop": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.resonance": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.rps": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.rsi": {
+      "args": [
+        "symbol",
+        "window"
+      ],
+      "defaults": {
+        "window": 14
+      },
+      "integers": [
+        "window"
+      ]
+    },
+    "technical.sctr": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "technical.sos": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.sos_h1": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.spring": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.trend": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.vcp": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.vol": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.volume_break": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.volume_up": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "technical.w_bottom": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "volume_alpha_300d_000001": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "volume_alpha_300d_000300": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    },
+    "volume_beta_120d_000300": {
+      "args": [
+        "symbol",
+        "symbols"
+      ],
+      "defaults": {
+        "symbols": null
+      },
+      "integers": []
+    }
+  },
+  "library": {
+    "financial.balance-sheets": {
+      "args": [
+        "symbol",
+        "period"
+      ],
+      "defaults": {
+        "period": "all"
+      },
+      "integers": []
+    },
+    "financial.business-compositions": {
+      "args": [
+        "symbol",
+        "period"
+      ],
+      "defaults": {
+        "period": "all"
+      },
+      "integers": []
+    },
+    "financial.cash-flow-statements": {
+      "args": [
+        "symbol",
+        "period"
+      ],
+      "defaults": {
+        "period": "all"
+      },
+      "integers": []
+    },
+    "financial.company-profiles": {
+      "args": [
+        "symbol",
+        "period"
+      ],
+      "defaults": {
+        "period": "all"
+      },
+      "integers": []
+    },
+    "financial.dividend-plans": {
+      "args": [
+        "symbol",
+        "period"
+      ],
+      "defaults": {
+        "period": "all"
+      },
+      "integers": []
+    },
+    "financial.financial-indicators": {
+      "args": [
+        "symbol",
+        "period"
+      ],
+      "defaults": {
+        "period": "all"
+      },
+      "integers": []
+    },
+    "financial.income-statements": {
+      "args": [
+        "symbol",
+        "period"
+      ],
+      "defaults": {
+        "period": "all"
+      },
+      "integers": []
+    },
+    "financial.shareholder-counts": {
+      "args": [
+        "symbol",
+        "period"
+      ],
+      "defaults": {
+        "period": "all"
+      },
+      "integers": []
+    },
+    "fundamental.history": {
+      "args": [
+        "symbol",
+        "dataset"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "fundamental.latest": {
+      "args": [
+        "symbol",
+        "dataset"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "market.daily-bars": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    },
+    "market.value": {
+      "args": [
+        "symbol"
+      ],
+      "defaults": {},
+      "integers": []
+    }
+  }
+}

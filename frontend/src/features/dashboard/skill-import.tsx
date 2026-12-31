@@ -10,8 +10,8 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog"
 
-const prompt =
-  "请读取 https://github.com/ChiruMori/easy_quant/blob/master/skills/README.md ，按说明安装并验证 strategy-write 技能。"
+const revision = import.meta.env.VITE_SKILL_REF || "master"
+const prompt = `请读取 https://raw.githubusercontent.com/ChiruMori/easy_quant/${revision}/skills/README.md ，按说明从同一版本安装并验证 strategy-write 技能。`
 export function SkillImport() {
   const [status, setStatus] = useState("")
   return (
@@ -45,11 +45,12 @@ export function SkillImport() {
         </span>
         <h3 className="font-medium">手动安装</h3>
         <p className="text-sm">
-          解压 ZIP，将整个 strategy_write 文件夹放入 Agent 的技能目录（Codex 为
-          ~/.codex/skills/），重新打开会话并输入“使用 strategy-write 编写均线策略”。
+          离线验证需 Python 3.10 或更高版本。解压 ZIP，将整个 strategy-write 文件夹放入 Agent
+          的技能目录（Codex 为 ~/.codex/skills/），重新打开会话并输入“使用 strategy-write
+          编写均线策略”。
         </p>
         <Button variant="outline" asChild>
-          <a href="/strategy_write.zip" download>
+          <a href="/strategy-write.zip" download>
             下载 SKILL
           </a>
         </Button>

@@ -162,7 +162,7 @@
   {
     "key": "financial-reports",
     "name": "年报、季报与基本面",
-    "signature": "context.library('financial.income-statements', symbol, period='all')",
+    "signature": "context.library('financial.income-statements', symbol=symbol, period='all')",
     "description": "八类入口：financial.balance-sheets/income-statements/cash-flow-statements/financial-indicators/company-profiles/dividend-plans/shareholder-counts/business-compositions。",
     "parameters": "symbol：股票代码；period：all（默认）、annual（年报）、quarterly（非年报，含中报）。",
     "output": "各报告期当时可见版本的记录序列，按报告期升序。缺失数值为None；金额元、比例百分数。",

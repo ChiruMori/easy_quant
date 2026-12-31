@@ -15,6 +15,21 @@
 - 实盘从成功回测启动，盘前读取已同步数据、盘中每天统一时间分析一次，盘后默认关闭；邮件/ntfy 通知与确认、拒绝、修正账本已串联。人工操作先校验资金/持仓再原子提交，支持用户隔离幂等重试及页面处理反馈。
 - API 与 worker 在开发、测试部署和生产环境都连接 `EASY_QUANT_DATABASE_URL` 指向的 MariaDB，持久化身份、策略、数据、回测、实盘、通知和管理状态；运行时没有进程内存储模式。
 
+## 用 strategy-write 编写策略
+
+在研究概览选择「导入 SKILL」，复制安装提示词给 Agent，或下载 [离线技能包](frontend/public/strategy-write.zip)。解压后把整个 `strategy-write` 目录放入 Agent 的技能目录（Codex 默认为 `~/.codex/skills/`），重新开启会话。详见[安装说明](skills/README.md)。
+
+在技能目录中，使用 Python 3.10+ 标准库即可离线运行，无需项目源码、平台账号、网络或数据库。
+
+```sh
+python -I -S scripts/verify.py
+python -I -S scripts/verify.py my_strategy.py my_cases.json
+```
+
+第一条命令应输出七行 PASS。第二条用于自己的策略和按 `assets/cases.json` 改写的模拟输入。只运行已审阅的代码。
+
+可以问 Agent「使用 strategy-write 设计一个均线策略，先和我确定买卖条件、仓位与风险边界，再用模拟用例检查并给出参数建议」。技能会核对调用签名、因子和库函数参数，并检查示例分支。通过 mock 不能证明实际因子值或策略表现，仍需在平台快速测试、回测和复盘。
+
 ## 快速开始
 
 需要 Python 3.12+、uv、Node.js 22+ 和 pnpm 10。

@@ -305,5 +305,5 @@ test("窄屏导入 SKILL", async ({ page }) => {
   expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
   const download = page.waitForEvent("download")
   await dialog.getByText("下载 SKILL").click()
-  expect((await download).suggestedFilename()).toBe("strategy_write.zip")
+  expect((await download).suggestedFilename()).toBe("strategy-write.zip")
 })

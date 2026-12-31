@@ -17,4 +17,4 @@
 
 - 增量数据库模型与迁移禁止新增外键；引用存在性、权限、删除与状态语义由业务代码承担。现有外键按专项逐步淘汰，大表优先，未经专项验证不直接删除。
 
-- 因子、策略库函数、策略示例或安装说明变更时同步维护 skills，运行 uv run --project backend python backend/tools/build_skill.py，核对并提交生成的文档和 frontend/public/strategy_write.zip。
+- 因子、策略库函数、策略示例或安装说明变更时同步维护 skills，运行 uv run --project backend python backend/tools/build_skill.py，核对并提交生成的文档和 frontend/public/strategy-write.zip。
