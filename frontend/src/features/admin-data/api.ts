@@ -173,6 +173,8 @@ export function useIndustries(enabled = true, industry?: string | null) {
             code: string
             security: string
             tags?: { name: string; code: string; kind: string }[]
+            second?: string
+            third?: string
             extra?: number
           }
         >

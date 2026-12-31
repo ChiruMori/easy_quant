@@ -13,6 +13,8 @@ import { BacktestTable } from "@/features/backtests/components/backtest-table"
 import { listLive } from "@/features/live-tracking/api"
 import { listStrategies } from "@/features/strategies/api"
 
+import { SkillImport } from "./skill-import"
+
 const workflow = [
   {
     to: "/strategies",
@@ -64,7 +66,12 @@ export function DashboardPage() {
       <PageHeader
         title="研究概览"
         description="从策略研究到实际跟踪，掌握当前工作进展。"
-        actions={<IconLink icon={Plus} label="创建回测" to="/backtests/new" />}
+        actions={
+          <>
+            <SkillImport />
+            <IconLink icon={Plus} label="创建回测" to="/backtests/new" />
+          </>
+        }
       />
       <div className="grid gap-4 sm:grid-cols-3">
         <MetricCard

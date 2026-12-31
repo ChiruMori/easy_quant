@@ -139,7 +139,7 @@ export function MarketPage() {
         title={industry ? (members[0]?.[1].name ?? "行业") + " · 成分证券" : "数据检索"}
         description={
           industry
-            ? "申万一级行业 · 当前可见的成分证券"
+            ? "当前可见快照，缺失层级显示 —。历史变动与公告时间未完整核验，回测可能漏选或沿用旧分类。用当前成分回测过去会引入未来信息。"
             : "显示前 20 项，输入完整代码或名称可缩小范围。"
         }
       />
@@ -228,7 +228,15 @@ export function MarketPage() {
               <TableHeader>
                 <TableRow>
                   <TableHead>代码 · 名称</TableHead>
-                  {stock && <TableHead>申万行业</TableHead>}
+                  {industry ? (
+                    <>
+                      <TableHead>申万一级</TableHead>
+                      <TableHead>申万二级</TableHead>
+                      <TableHead>申万三级</TableHead>
+                    </>
+                  ) : (
+                    stock && <TableHead>申万行业</TableHead>
+                  )}
                   {industry && <TableHead>行业与概念</TableHead>}
                   {!industry && (
                     <>
@@ -257,19 +265,27 @@ export function MarketPage() {
                           {r.symbol} {r.name}
                         </Link>
                       </TableCell>
-                      {stock && (
-                        <TableCell>
-                          {sector?.code ? (
-                            <Link
-                              className="font-medium text-blue-600 hover:underline dark:text-blue-400"
-                              to={"/market?industry=" + encodeURIComponent(sector.code)}
-                            >
-                              {sector.name}
-                            </Link>
-                          ) : (
-                            "—"
-                          )}
-                        </TableCell>
+                      {industry ? (
+                        <>
+                          <TableCell>{sector?.name}</TableCell>
+                          <TableCell>{sector?.second || "—"}</TableCell>
+                          <TableCell>{sector?.third || "—"}</TableCell>
+                        </>
+                      ) : (
+                        stock && (
+                          <TableCell>
+                            {sector?.code ? (
+                              <Link
+                                className="font-medium text-blue-600 hover:underline dark:text-blue-400"
+                                to={"/market?industry=" + encodeURIComponent(sector.code)}
+                              >
+                                {sector.name}
+                              </Link>
+                            ) : (
+                              "—"
+                            )}
+                          </TableCell>
+                        )
                       )}
                       {industry && (
                         <TableCell className="whitespace-normal">

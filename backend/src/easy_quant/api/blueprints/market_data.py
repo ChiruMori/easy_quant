@@ -285,6 +285,8 @@ def industries():
             latest[symbol] = {
                 "name": row.get("industry_name"),
                 "code": row.get("industry_code"),
+                "second": row.get("industry_l2_name"),
+                "third": row.get("industry_l3_name"),
             }
     for item in store.list_instruments():
         key = str(item["symbol"])

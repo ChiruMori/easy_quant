@@ -231,6 +231,8 @@ test("申万列表展示十个标签并由余数进入个股", async ({ page }) 
         data: {
           "000001": {
             name: "农业",
+            second: "种植业",
+            third: "种子",
             code: "801010",
             security: "样本",
             extra: 2,
@@ -244,7 +246,11 @@ test("申万列表展示十个标签并由余数进入个股", async ({ page }) 
       },
     }),
   )
+  await page.setViewportSize({ width: 360, height: 800 })
   await page.goto("/market?industry=801010")
+  await expect(page.getByText("种植业")).toBeVisible()
+  await expect(page.getByText("种子")).toBeVisible()
+  await expect(page.getByText(/未来信息/)).toBeVisible()
   await expect(page.locator('tbody a[href^="/boards/"]')).toHaveCount(10)
   await expect(page.getByRole("link", { name: "板块0" })).toHaveAttribute("href", "/boards/BK0")
   await page.getByText("+2", { exact: true }).click()
@@ -289,3 +295,15 @@ for (const section of ["boards", "watches"]) {
     await expect(rows.first()).toContainText("样本100")
   })
 }
+
+test("窄屏导入 SKILL", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  await login(page)
+  await page.getByText("导入 SKILL").click()
+  const dialog = page.getByRole("dialog")
+  await expect(dialog.getByText("复制提示词")).toBeVisible()
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  const download = page.waitForEvent("download")
+  await dialog.getByText("下载 SKILL").click()
+  expect((await download).suggestedFilename()).toBe("strategy_write.zip")
+})

@@ -158,7 +158,7 @@ def _default_datasets() -> list[dict[str, Any]]:
         },
         {
             "key": "sw-industry-memberships",
-            "name": "申万一级行业成分",
+            "name": "申万一至三级行业成分",
             "description": "当前分类快照，按实际采集时点可见，不伪造历史行业归属",
             "sources": [{"key": "akshare", "name": "AKShare", "enabled": True}],
         },
@@ -534,6 +534,8 @@ def _build_market_data_sync(container: Container, raw_cache: Any) -> MarketDataS
 
     pledge_em = EastMoneyPledgeSource(data_client(timeout=20.0, trust_env=False))
 
+    from easy_quant.infrastructure.data_sources.sw import enrich_industries
+
     def industry_memberships(**_parameters):
 
         rows = []
@@ -559,6 +561,7 @@ def _build_market_data_sync(container: Container, raw_cache: Any) -> MarketDataS
                 )
         if not rows:
             raise ValueError("申万行业成分为空")
+        enrich_industries(rows, ak, before_data_request)
         return pd.DataFrame(rows)
 
     industry_ak = AkShareSource({"sw-industry-memberships": industry_memberships})
