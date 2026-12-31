@@ -63,11 +63,27 @@ from easy_quant.infrastructure.security import SecretBox
 
 _DAILY_BARS_DESCRIPTION = "保存不复权原价；研究复权须核验公司行为，指数不复权"
 _TENCENT_DAILY_SOURCE = {"key": "tencent", "name": "腾讯行情", "enabled": True}
+_SW_NAME = "申万一至三级行业成分"
+_SW_DESCRIPTION = "股票的申万一级、二级、三级行业归属及历史变更"
+_SW_SOURCE = "申万宏源研究"
 _TRADING_STATUS_DESCRIPTION = "盘后自动确认停牌及真实成交复牌；不以行情缺失或预计复牌日推断状态"
 
 
 def _refresh_dataset_description(datasets: Any) -> None:
     for index, dataset in enumerate(list(datasets)):
+        if dataset.get("key") == "sw-industry-memberships":
+            sources = [
+                {**source, "name": _SW_SOURCE} if source["key"] == "akshare" else source
+                for source in dataset["sources"]
+            ]
+            updated = {
+                **dataset,
+                "name": _SW_NAME,
+                "description": _SW_DESCRIPTION,
+                "sources": sources,
+            }
+            if updated != dataset:
+                datasets[index] = updated
         if dataset.get("key") == "daily-bars" and dataset.get("description") in {
             "前复权日线开高低收与成交量",
             "日线行情；公开接口提供前复权，通达信全量导入为不复权",
@@ -158,9 +174,9 @@ def _default_datasets() -> list[dict[str, Any]]:
         },
         {
             "key": "sw-industry-memberships",
-            "name": "申万一至三级行业成分",
-            "description": "申万历史按计入日次日重建，后续按采集时点追加，非公告级 PIT",
-            "sources": [{"key": "akshare", "name": "AKShare", "enabled": True}],
+            "name": _SW_NAME,
+            "description": _SW_DESCRIPTION,
+            "sources": [{"key": "akshare", "name": _SW_SOURCE, "enabled": True}],
         },
         {
             "key": "security-status",

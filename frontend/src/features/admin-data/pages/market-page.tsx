@@ -25,6 +25,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { apiRequest } from "@/lib/api/client"
 
 import { useIndustries } from "../api"
+import { industryLevels, IndustryLink } from "../industry-levels"
 import type { MarketDataCoverage } from "../types"
 
 function Overview() {
@@ -121,7 +122,8 @@ export function MarketPage() {
     queryFn: () => apiRequest<MarketDataCoverage>("/market-data/" + path),
     enabled: !industry,
   })
-  const members = Object.entries(industries.data ?? {}).filter(([, v]) => v.code === industry)
+  const members = Object.entries(industries.data ?? {})
+  const selected = industryLevels(members[0]?.[1]).find((item) => item.code === industry)
   const rows = industry
     ? members.map(([symbol, v]) => ({
         symbol,
@@ -136,10 +138,10 @@ export function MarketPage() {
   return (
     <div className="flex min-w-0 flex-col gap-5">
       <PageHeader
-        title={industry ? (members[0]?.[1].name ?? "行业") + " · 成分证券" : "数据检索"}
+        title={industry ? (selected?.name ?? "行业") + " · 成分证券" : "数据检索"}
         description={
           industry
-            ? "当前可见分类，缺失层级显示 —。历史按计入日次日重建，后续按采集时间追加。未核实首次公告时点，可能有修订或滞后。用当前成分回测过去会引入未来信息。"
+            ? "使用历史行业分类回测时，结果可能存在偏差。"
             : "显示前 20 项，输入完整代码或名称可缩小范围。"
         }
       />
@@ -265,28 +267,17 @@ export function MarketPage() {
                           {r.symbol} {r.name}
                         </Link>
                       </TableCell>
-                      {industry ? (
-                        <>
-                          <TableCell>{sector?.name}</TableCell>
-                          <TableCell>{sector?.second || "—"}</TableCell>
-                          <TableCell>{sector?.third || "—"}</TableCell>
-                        </>
-                      ) : (
-                        stock && (
-                          <TableCell>
-                            {sector?.code ? (
-                              <Link
-                                className="font-medium text-blue-600 hover:underline dark:text-blue-400"
-                                to={"/market?industry=" + encodeURIComponent(sector.code)}
-                              >
-                                {sector.name}
-                              </Link>
-                            ) : (
-                              "—"
-                            )}
-                          </TableCell>
-                        )
-                      )}
+                      {industry
+                        ? industryLevels(sector).map((item) => (
+                            <TableCell key={item.level}>
+                              <IndustryLink {...item} current={industry} />
+                            </TableCell>
+                          ))
+                        : stock && (
+                            <TableCell>
+                              <IndustryLink name={sector?.name} code={sector?.code} />
+                            </TableCell>
+                          )}
                       {industry && (
                         <TableCell className="whitespace-normal">
                           <div className="flex min-w-52 flex-wrap gap-1">

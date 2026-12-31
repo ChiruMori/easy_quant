@@ -178,9 +178,25 @@ def test_industry_includes_only_first_ten_tags():
         available_at=app.authentication.clock.now().isoformat(),
     )
     app.market_data.upsert_records(
-        "sw-industry-memberships", [dict(**row, industry_code="ABC", industry_name="行业")]
+        "sw-industry-memberships",
+        [
+            dict(
+                **row,
+                industry_code="ABC",
+                industry_name="行业",
+                industry_l2_code="110100",
+                industry_l3_code="110101",
+                industry_l2_name="种植业",
+                industry_l3_name="种子",
+            )
+        ],
     )
     tags = [{"code": f"BK{i}", "name": "测试"} for i in range(12)]
     app.market_data.upsert_records("board-members", [dict(**row, tags=tags)])
     data = client.get("/api/v1/market-data/industries?industry=ABC").get_json()["data"]
+    for code in ("110100", "110101"):
+        result = client.get(f"/api/v1/market-data/industries?industry={code}").get_json()["data"]
+        assert result == data
+        assert result["000001"]["thirdCode"] == "110101"
+    assert not client.get("/api/v1/market-data/industries?industry=other").get_json()["data"]
     assert data["000001"]["tags"] == tags[:10] and data["000001"]["extra"] == 2

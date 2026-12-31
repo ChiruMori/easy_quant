@@ -225,13 +225,22 @@ test("板块窄屏支持排序、指标切换和证券跳转", async ({ page }) 
 
 test("申万列表展示十个标签并由余数进入个股", async ({ page }) => {
   await login(page)
-  await page.route("**/market-data/industries?industry=801010", (route) =>
+  await page.route("**/market-data/instruments/000001", (route) =>
+    route.fulfill({
+      json: {
+        data: { symbol: "000001", name: "样本", exchange: "深圳证券交易所", status: "active" },
+      },
+    }),
+  )
+  await page.route("**/market-data/industries**", (route) =>
     route.fulfill({
       json: {
         data: {
           "000001": {
             name: "农业",
             second: "种植业",
+            secondCode: "110100",
+            thirdCode: "110101",
             third: "种子",
             code: "801010",
             security: "样本",
@@ -250,11 +259,22 @@ test("申万列表展示十个标签并由余数进入个股", async ({ page }) 
   await page.goto("/market?industry=801010")
   await expect(page.getByText("种植业")).toBeVisible()
   await expect(page.getByText("种子")).toBeVisible()
-  await expect(page.getByText(/未来信息/)).toBeVisible()
+  await expect(page.getByText(/结果可能存在偏差/)).toBeVisible()
+  await expect(page.getByRole("link", { name: "农业", exact: true })).toHaveCount(0)
+  await page.getByRole("link", { name: "种植业", exact: true }).click()
+  await expect(page.getByRole("heading", { name: "种植业 · 成分证券" })).toBeVisible()
+  await page.getByRole("link", { name: "种子", exact: true }).click()
+  await expect(page.getByRole("heading", { name: "种子 · 成分证券" })).toBeVisible()
+  await expect(page.getByRole("link", { name: "种子", exact: true })).toHaveCount(0)
+  await page.getByRole("link", { name: "农业", exact: true }).click()
   await expect(page.locator('tbody a[href^="/boards/"]')).toHaveCount(10)
   await expect(page.getByRole("link", { name: "板块0" })).toHaveAttribute("href", "/boards/BK0")
   await page.getByText("+2", { exact: true }).click()
   await expect(page).toHaveURL(/instruments\/000001/)
+  const levels = page.getByRole("list", { name: "申万行业" })
+  await expect(levels.getByRole("link")).toHaveCount(3)
+  await levels.getByText("种子", { exact: true }).click()
+  await expect(page).toHaveURL(/industry=110101/)
 })
 
 for (const section of ["boards", "watches"]) {

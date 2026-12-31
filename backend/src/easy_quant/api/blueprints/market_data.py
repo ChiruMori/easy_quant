@@ -286,6 +286,8 @@ def industries():
                 "name": row.get("industry_name"),
                 "code": row.get("industry_code"),
                 "second": row.get("industry_l2_name"),
+                "secondCode": row.get("industry_l2_code"),
+                "thirdCode": row.get("industry_l3_code"),
                 "third": row.get("industry_l3_name"),
             }
     for item in store.list_instruments():
@@ -296,7 +298,11 @@ def industries():
             latest[key]["security"] = item.get("name", "")
     industry = request.args.get("industry")
     if industry:
-        latest = {s: row for s, row in latest.items() if row["code"] == industry}
+        latest = {
+            s: row
+            for s, row in latest.items()
+            if industry in (row["code"], row["secondCode"], row["thirdCode"])
+        }
         for row in store.list_records("board-members", as_of=now):
             symbol = row["symbol"]
             if symbol in latest:

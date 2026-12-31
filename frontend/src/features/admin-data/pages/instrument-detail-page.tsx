@@ -22,6 +22,7 @@ import {
 import { aggregateCandles, type CandlePeriod } from "../candles"
 import { FinancialReportsPanel } from "../components/financial-reports-panel"
 import { FundamentalsPanel } from "../components/fundamentals-panel"
+import { industryLevels, IndustryLink } from "../industry-levels"
 import { BoardTags } from "./board-page"
 
 const CandlestickChart = lazy(() =>
@@ -66,7 +67,8 @@ export function InstrumentDetailPage() {
     queryKey: ["instrument-bars", symbol, appliedRange, priceBasis],
     queryFn: () => getInstrumentDailyBars(symbol, appliedRange.start, appliedRange.end, priceBasis),
   })
-  const sector = useIndustries(!isIndex && !isEtf).data?.[symbol]
+  const industries = useIndustries(!isIndex && !isEtf)
+  const levels = industryLevels(industries.data?.[symbol]).filter((item) => item.name)
   const chartData = useMemo(() => aggregateCandles(bars.data ?? [], period), [bars.data, period])
   if (instrument.isLoading) return <LoadingState label="正在加载股票详情" />
   if (instrument.error)
@@ -91,10 +93,23 @@ export function InstrumentDetailPage() {
             )}
           </h1>
           {!isIndex && !isEtf && <BoardTags symbol={symbol} />}
-          {sector?.code && (
-            <Link to={"/market?industry=" + encodeURIComponent(sector.code)}>
-              <Badge>{sector.name}</Badge>
-            </Link>
+          {!isIndex && !isEtf && industries.error && (
+            <p role="alert">
+              申万行业暂不可用{" "}
+              <Button variant="outline" size="sm" onClick={() => industries.refetch()}>
+                重试
+              </Button>
+            </p>
+          )}
+          {!isIndex && !isEtf && levels.length > 0 && (
+            <ul aria-label="申万行业" className="my-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+              {levels.map((item) => (
+                <li key={item.level} className="flex items-center gap-1">
+                  <span className="text-muted-foreground">申万{item.level}</span>
+                  <IndustryLink {...item} />
+                </li>
+              ))}
+            </ul>
           )}
           <p className="text-muted-foreground">
             {instrument.data?.exchange} · 上市日期 {instrument.data?.listed_on ?? "未知"}
